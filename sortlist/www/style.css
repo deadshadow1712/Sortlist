@@ -136,6 +136,7 @@ body.locked{overflow:hidden}
 .inside .rowbody b{font-size:14px}
 .wide{width:100%;min-height:46px}
 form{display:flex;flex-direction:column;gap:18px}
+.number-preview{margin-top:-10px;color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
 form label:not(.outline){display:block;font-size:14px;font-weight:580;letter-spacing:-.12px}
 form input,select{width:100%;border:1px solid #d6deea;background:#fff;border-radius:10px;height:46px;padding:0 13px;font-size:16px;font-weight:430;display:block}
 form label>input,.select{margin-top:7px}

@@ -23,7 +23,7 @@ def qr_positions(sheet):
     return [(float(x) * 25.4 / 72, float(y) * 25.4 / 72) for x, y in coords]
 
 
-class LabelPrinting(unittest.TestCase):
+class LabelBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         path = Path(cls.enterClassContext(TemporaryDirectory())) / "inventory.sqlite"
@@ -70,6 +70,8 @@ class LabelPrinting(unittest.TestCase):
         # The generator writes one ASCII content stream per sheet.
         return re.findall(rb"^stream\n(.*?)^endstream", data, re.M | re.S)
 
+
+class LabelPrinting(LabelBrowser):
     def test_partial_sheet_and_single_box(self):
         page = self.open_labels()
         page.locator('#label-grid button[data-slot="5"]').click()
@@ -211,3 +213,61 @@ class LabelPrinting(unittest.TestCase):
         self.format.select_option("custom")
         expect(self.format).to_have_value("custom")
         expect(page.locator("#label-grid button[data-slot]")).to_have_count(6)
+
+
+# Moving a box changes the initial inventory used by the other print tests.
+class LocationLabels(LabelBrowser):
+    def test_move_keeps_old_qr_and_prints_new_code(self):
+        page = self.open_labels()
+        boxes = page.get_by_role("button", name="Kisten", exact=True)
+        boxes.click()
+        page.locator('[data-action="qr"][data-id="K01"]').click()
+        old_qr = page.locator("#sheet .qrbig svg").screenshot()
+        close = page.locator('#sheet [data-action="close"]')
+        close.click()
+
+        page.locator('[data-action="page"][data-id="places"]:visible').click()
+        page.locator('[data-action="newplace"]').click()
+        page.locator('#placeform input[name="name"]').fill("Dominik Keller")
+        page.locator('#placeform button[type="submit"]').click()
+        expect(page.locator("#placeform")).not_to_be_visible()
+        boxes.click()
+        page.locator('[data-action="box"][data-id="K01"]').click()
+        page.locator('#sheet [data-action="editbox"]').click()
+        page.locator('#boxform select[name="loc"]').select_option(label="Dominik Keller")
+        expect(page.locator("#boxform .number-preview")).to_contain_text("K01 → DK01")
+        page.locator('#boxform button[type="submit"]').click()
+        title = page.locator("#sheet h2")
+        expect(title).to_have_text("Kiste DK01")
+        close.click()
+
+        scan = page.locator('[data-action="scan"]:visible')
+        scan.click()
+        page.locator("#manual input").fill("DK01")
+        page.locator("#manual button").click()
+        expect(title).to_have_text("Kiste DK01")
+        close.click()
+        scan.click()
+        page.locator("#loadqr").set_input_files(
+            {"name": "K01.png", "mimeType": "image/png", "buffer": old_qr}
+        )
+        expect(title).to_have_text("Kiste DK01")
+        page.locator('#sheet [data-action="qr"]').click()
+        page.locator('#sheet [data-action="singlepdf"]').click()
+        expect(page.locator('[data-label="K01"]')).to_be_checked()
+        expect(page.locator('#label-grid [data-slot="0"]')).to_have_text("DK01")
+        (sheet,) = self.download_pages(page)
+        self.assertIn(b"(DK01) Tj", sheet)
+        self.assertNotIn(b"(K01) Tj", sheet)
+
+        # A visible Keller number can equal a different box's internal QR ID.
+        for place, name in [(2, "Audio"), (1, "Video")]:
+            response = page.request.post(self.url + "api/boxes", data={"loc": place, "name": name})
+            self.assertTrue(response.ok)
+        page.reload()
+        for entry, expected in [("K11", "Kiste K11"), ("sortlist:v1:K11", "Kiste DK02")]:
+            scan.click()
+            page.locator("#manual input").fill(entry)
+            page.locator("#manual button").click()
+            expect(title).to_have_text(expected)
+            close.click()
