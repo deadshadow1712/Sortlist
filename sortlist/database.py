@@ -15,6 +15,9 @@ def transaction(path: Path, *, write=False):
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys = ON")
+        # Clear deleted payloads, including photo pages, in the live database.
+        if write:
+            conn.execute("PRAGMA secure_delete = ON")
         # A writer must hold the lock before checking any client revision.
         conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield conn
@@ -78,8 +81,37 @@ def initialize(path: Path):
                              f"CHECK(length({column}) <= 40)")
             conn.execute("ALTER TABLE items ADD COLUMN length_cm INTEGER "
                          "CHECK(length_cm BETWEEN 1 AND 999999)")
-            conn.execute("PRAGMA user_version = 4")
-        elif version != 4:
+            version = 4
+        if version == 4:
+            # An archived entry must survive removal of its parent. References
+            # here are historical IDs, never foreign keys to the live tables.
+            conn.execute("""
+                CREATE TABLE trash (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    deleted_at REAL NOT NULL,
+                    kind TEXT NOT NULL CHECK(kind IN ('item', 'box', 'place')),
+                    original_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    rev INTEGER NOT NULL,
+                    parent_id INTEGER,
+                    parent_label TEXT NOT NULL DEFAULT '',
+                    code TEXT NOT NULL DEFAULT '',
+                    prefix TEXT,
+                    name_key TEXT,
+                    quantity INTEGER,
+                    note TEXT NOT NULL DEFAULT '',
+                    favorite INTEGER,
+                    category TEXT,
+                    connector_a TEXT,
+                    connector_b TEXT,
+                    length_cm INTEGER,
+                    photo BLOB,
+                    thumb BLOB
+                )
+            """)
+            conn.execute("CREATE INDEX trash_deleted ON trash(deleted_at)")
+            conn.execute("PRAGMA user_version = 5")
+        elif version != 5:
             raise RuntimeError(f"Unbekannte Sortlist-Datenbankversion {version}")
 
 

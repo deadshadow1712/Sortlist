@@ -1,5 +1,6 @@
 """HTTP API and same-origin web UI. The Supervisor authenticates ingress sessions."""
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -7,6 +8,7 @@ import io
 import re
 import sqlite3
 import unicodedata
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Annotated
 
@@ -18,6 +20,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import database as db
+from . import trash
 
 WWW = Path(__file__).with_name("www")
 SUPERVISOR = "172.30.32.2"
@@ -62,6 +65,11 @@ class Favorite(Form):
 
 class Adjustment(Form):
     delta: int = Field(ge=-1, le=1)
+
+
+class Restore(Form):
+    box: str | None = None
+    loc: Annotated[int, Field(ge=1, le=MAX_ID)] | None = None
 
 
 def number(code):
@@ -156,8 +164,20 @@ def browser_headers():
 def create_app(db_path: Path, *, ingress: bool = True):
     headers = browser_headers()
     db.initialize(db_path)
+    next_cleanup = trash.cleanup(db_path)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(trash.cleanup_loop(db_path, next_cleanup))
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
     app = FastAPI(title="Sortlist", version="0.5.0", docs_url=None, redoc_url=None,
-                  openapi_url="/api/openapi.json", redirect_slashes=False)
+                  openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
 
     def reject_request(request: Request) -> Response | None:
         # Uvicorn runs with proxy_headers=False. Do not trust forwarded IP headers.
@@ -262,8 +282,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
                 raise HTTPException(409, "Ein Lagerort muss erhalten bleiben.")
             if conn.execute("SELECT 1 FROM boxes WHERE place_id=?", (place_id,)).fetchone():
                 raise HTTPException(409, "An diesem Ort stehen noch Kisten.")
-            conn.execute("DELETE FROM places WHERE id=?", (place_id,))
-            return db.result(conn, place_id)
+            return trash.archive(conn, "place", place_id)
 
     @app.post("/api/boxes")
     def add_box(box: Box):
@@ -299,8 +318,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             ensure_record(conn, "boxes", key, revision)
             if conn.execute("SELECT 1 FROM items WHERE box_id=?", (key,)).fetchone():
                 raise HTTPException(409, "Die Kiste enthält noch Gegenstände.")
-            conn.execute("DELETE FROM boxes WHERE id=?", (key,))
-            return db.result(conn, code)
+            return trash.archive(conn, "box", key)
 
     @app.post("/api/items")
     def add_item(item: Item):
@@ -347,8 +365,33 @@ def create_app(db_path: Path, *, ingress: bool = True):
     def delete_item(item_id: int, revision: Revision):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
-            conn.execute("DELETE FROM items WHERE id=?", (item_id,))
-            return db.result(conn, item_id)
+            return trash.archive(conn, "item", item_id)
+
+    @app.get("/api/trash")
+    def list_trash():
+        with db.transaction(db_path, write=True) as conn:
+            return trash.listing(conn)
+
+    @app.post("/api/trash/{trash_id}/restore")
+    def restore_entry(trash_id: int, target: Restore):
+        box = number(target.box) if target.box is not None else None
+        with db.transaction(db_path, write=True) as conn:
+            trash.purge(conn)
+            if 1 <= trash_id <= MAX_ID:
+                # Rollback also restores the archived row if the target is invalid.
+                row = conn.execute("DELETE FROM trash WHERE id=? RETURNING *", (trash_id,)).fetchone()
+                if row:
+                    return trash.restore(conn, row, box, target.loc)
+        # Commit expiry cleanup even if the requested entry just expired.
+        raise HTTPException(404, "Dieser Eintrag ist nicht mehr im Papierkorb.")
+
+    @app.delete("/api/trash/{trash_id}")
+    def delete_permanently(trash_id: int):
+        with db.transaction(db_path, write=True) as conn:
+            trash.purge(conn)
+            if 1 <= trash_id <= MAX_ID and conn.execute("DELETE FROM trash WHERE id=?", (trash_id,)).rowcount:
+                return {"id": trash_id, "inventory": db.snapshot(conn)}
+        raise HTTPException(404, "Dieser Eintrag ist nicht mehr im Papierkorb.")
 
     @app.post("/api/items/{item_id}/adjust")
     def adjust_item(item_id: int, change: Adjustment):

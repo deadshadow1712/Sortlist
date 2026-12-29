@@ -191,6 +191,26 @@ label.outline:focus-within{outline:2px solid var(--blue);outline-offset:3px}
 #manual{gap:7px}
 #toast{position:fixed;left:50%;bottom:28px;background:#162138;box-shadow:0 6px 16px #13254b1a;color:white;font-size:14px;font-weight:500;padding:12px 18px;border-radius:12px;max-width:90%;width:max-content;transform:translate(-50%,10px);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:8}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#undo{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 13px 5px 16px;border-radius:14px;background:#162138;color:white;box-shadow:0 6px 16px #13254b29;font-size:14px}
+#undo span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#undo button{flex:none;color:#c5d5ff;min-height:44px;font-weight:650;gap:6px}
+body>#undo{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);z-index:9;width:max-content;max-width:min(94%,510px)}
+body.locked>#undo{display:none}
+#sheet>#undo{position:sticky;bottom:0;margin:0 14px calc(14px + env(safe-area-inset-bottom))}
+#trash .bin-notice{display:flex;align-items:center;gap:8px;color:#186044;background:#eaf8f1;border-radius:10px;padding:11px 12px;font-size:14px;overflow-wrap:anywhere;margin-bottom:12px}
+.bin-empty{display:grid;justify-items:center;text-align:center;padding:24px 12px 22px;gap:8px}
+.bin-empty>svg{color:var(--blue);margin-bottom:8px}
+.bin-empty p,.bin-hint{font-size:14px;color:var(--sub);line-height:1.55}
+.bin-hint{margin-bottom:16px}
+.bin-entry{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;border-top:1px solid var(--line);padding:16px 0 7px}
+.bin-entry b{display:block;font-size:16px}
+.bin-actions{grid-column:2;display:flex;align-items:center;justify-content:space-between;margin-top:3px}
+.bin-actions button{min-height:44px}
+.bin-actions .danger{width:44px}
+.bin-actions .danger:hover{color:#b22b3b;background:#fff2f4}
+#sheet:has(#trash) .sheetbody{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+#sheet .hint{overflow-wrap:anywhere}
+#sheet:has(#cancel) .pair button{white-space:normal;overflow-wrap:anywhere;padding-block:8px}
 @media(hover:hover){
  .card:hover{transform:translateY(-2px);box-shadow:0 6px 22px #192c5410;border-color:#d4deee}
  .primary:enabled:hover{background:#204def}.warn:enabled:hover{background:#b22b3b}
@@ -222,7 +242,7 @@ label.outline:focus-within{outline:2px solid var(--blue);outline-offset:3px}
  .tiles.list{grid-template-columns:1fr}
  .bar{margin-top:19px;gap:10px}#results{margin-top:18px}
  .search input{font-size:16px}
- #toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+ #toast,body>#undo{bottom:calc(96px + env(safe-area-inset-bottom))}
 }
 @media(max-width:610px){
  :root{--pad:17px;--gap:13px}
@@ -436,4 +456,21 @@ body[aria-busy=true] #sheet form .primary,body[aria-busy=true] #confirm{cursor:p
  .row:has(.thumbnail){flex-wrap:wrap}
  .row:has(.thumbnail) .rowbody{min-width:120px}
  .row:has(.thumbnail) :is(.step,.uncounted){margin:0 0 10px auto}
+}
+
+/* Item suggestions stay inside the draft, even with many matching boxes. */
+.duplicates{background:#f4f7ff;border:1px solid #d5e0ff;border-radius:12px;padding:12px;margin-top:-8px;font-size:13px}
+.duplicates>strong{display:block;color:#2649ba;margin-bottom:4px}
+.duplicate-list{max-height:280px;overflow:auto;overscroll-behavior:contain}
+.duplicate{display:flex;align-items:center;gap:8px;padding:10px 0}
+.duplicate+.duplicate{border-top:1px solid #d5e0ff}
+.duplicate:last-child{padding-bottom:0}
+.duplicate-info{display:grid;min-width:0;gap:2px;overflow-wrap:anywhere;flex:1}
+.duplicate-info strong{font-size:14px}
+.duplicate-info small{color:var(--sub);font-size:12px}
+.duplicate .outline{font-size:13px;padding:0 12px;color:#234ad6}
+#increase-stock .hint{margin:0}
+@media(max-width:440px){
+ .duplicate{align-items:stretch;flex-direction:column}
+ .duplicate-info{flex:auto}
 }

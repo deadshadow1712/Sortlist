@@ -25,7 +25,24 @@ Beim Anlegen oder Bearbeiten kannst du unter **Kategorie** einen Vorschlag wähl
 
 Suche in den Kisten oder Gegenständen nach mehreren Begriffen in beliebiger Reihenfolge. Zum Beispiel findet „Netzwerkkabel blau“ auch ein LAN-Kabel mit der Notiz „blau“. Die Suche läuft lokal und kennt einige Synonyme, darunter Schraubendreher und Schraubenzieher.
 
-### Kabelfinder
+### Duplikate erkennen
+
+Wenn du einen neuen Gegenstand anlegst, prüft Sortlist die vollständige Bezeichnung in allen Kisten. „LAN-Kabel“ und „Netzwerkkabel“ gelten zum Beispiel als Treffer. Gelöschte Einträge bleiben außen vor.
+
+- Mit **Bestand erhöhen** wählst du einen Treffer und bestätigst die zusätzliche Menge. Die vorhandenen Angaben und das Foto bleiben erhalten. Bei Einträgen ohne Stückzahl oder mit 99.999 Stück entfällt diese Option.
+- Mit **Trotzdem neu anlegen** speicherst du einen eigenen Eintrag, etwa für ein gleichnamiges Kabel mit anderer Länge.
+
+## Papierkorb
+
+Nach dem Löschen kannst du den letzten Eintrag **zehn Sekunden** lang über **Rückgängig** zurückholen. Später öffnest du oben neben dem Zahnrad den **Papierkorb**. Er ist auf allen Geräten mit demselben Bestand verfügbar.
+
+- **Wiederherstellen** bringt den Gegenstand mit Stückzahl, Foto und allen Details in seine Kiste zurück. Du kannst auch leere Kisten und leere Lagerorte wiederherstellen. Der QR-Code einer wiederhergestellten Kiste bleibt gültig.
+- Fehlt die ursprüngliche Kiste oder der Lagerort, stelle zuerst das fehlende Ziel wieder her oder wähle ein anderes aus.
+- Das rote Papierkorbsymbol beim Eintrag löscht ihn nach Bestätigung sofort endgültig. Das kannst du nicht rückgängig machen.
+
+Sortlist löscht jeden Eintrag **30 Tage nach dem Verschieben** samt Foto und Vorschau aus der App. Den Termin siehst du beim Eintrag. Ist die App dann ausgeschaltet, bereinigt sie den Papierkorb beim nächsten Start. Frühere Home-Assistant-Sicherungen bleiben unverändert. Einzeln entfernte oder ersetzte Fotos gelangen nicht in den Papierkorb.
+
+## Kabelfinder
 
 1. Öffne beim Gegenstand **Anschlüsse und Kabellänge**. Trage beispielsweise USB-C, HDMI und 2,5 Meter ein. Auch eigene Anschlussnamen sind möglich.
 2. Tippe unter **Inhalte** auf **Kabelfinder** und wähle einen oder beide Anschlüsse. Die Reihenfolge spielt keine Rolle. Du kannst auch nur die Mindestlänge eingeben.

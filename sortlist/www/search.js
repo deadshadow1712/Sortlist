@@ -51,6 +51,14 @@ export function createMatcher(term) {
   }
 }
 
+// Unlike substring search, suggestions require the whole item name to match.
+// Ignore separators but keep 2,5 m and 25 m distinct.
+export function duplicateKey(name) {
+  return String(name ?? '').split(/(?<=\d)[.,](?=\d)/)
+    .map(part => terms(part).map(word => aliases.get(word)?.[0] ?? word).join(''))
+    .join('.')
+}
+
 export function matchesCable(item, {a, b, minCm = 0} = {}) {
   if (minCm > (item.length_cm ?? 0)) return false
   const first = normalize(a)
