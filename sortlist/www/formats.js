@@ -18,8 +18,8 @@ const plain = (paper, columns, rows) => ({
 // Manufacturer sizes: https://www.avery-zweckform.com/produkt/universal-etiketten-3490
 // The final number in the product URL identifies each sheet below.
 const avery = (code, ...values) => a4(code, 'Avery Zweckform ' + code, ...values)
+const productNumber = format => Number(format.id.replace(/^\D+/, ''))
 export const formats = [
-  avery('3490', 3, 8, 70, 36),
   avery('3420', 3, 17, 70, 16.9),
   avery('3421', 3, 11, 70, 25.4),
   avery('3422', 3, 8, 70, 35),
@@ -36,6 +36,7 @@ export const formats = [
   avery('3483', 2, 2, 105, 148),
   avery('3484', 2, 8, 105, 37),
   avery('3489', 3, 10, 70, 29.7),
+  avery('3490', 3, 8, 70, 36),
   avery('3651', 4, 10, 52.5, 29.7),
   avery('3652', 3, 7, 70, 42.3),
   avery('3653', 2, 7, 105, 42.3),
@@ -56,4 +57,6 @@ export const formats = [
   plain('A4', 3, 9),
   plain('A5', 2, 6),
   plain('A6', 1, 4),
-]
+].sort((a, b) => productNumber(a) - productNumber(b))
+
+export const defaultFormat = formats.find(f => f.id === '3490')

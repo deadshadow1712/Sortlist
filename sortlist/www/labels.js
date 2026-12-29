@@ -1,5 +1,5 @@
 import qr from './lib/encode.mjs'
-import { formats } from './formats.js'
+import { defaultFormat } from './formats.js'
 
 const pointsPerMm = 72 / 25.4
 const pt = mm => (mm * pointsPerMm).toFixed(4)
@@ -85,7 +85,7 @@ function label(code, index, layout) {
 }
 
 // The first sheet may be partly used. Every subsequent sheet starts at slot 0.
-export function buildLabels(codes, layout = formats[0], skip = 0) {
+export function buildLabels(codes, layout = defaultFormat, skip = 0) {
   validateLayout(layout)
   const capacity = layout.columns * layout.rows
   if (!Number.isInteger(skip) || skip < 0 || skip >= capacity) {
