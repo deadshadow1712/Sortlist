@@ -361,6 +361,8 @@ body[aria-busy=true] #sheet form .primary,body[aria-busy=true] #confirm{cursor:p
 .label-fields input{padding-right:39px}
 .label-fields i{position:absolute;right:11px;top:13px;font-size:13px;font-style:normal;color:var(--sub);pointer-events:none}
 #label-custom .hint{margin:0;font-size:13px}
+#label-custom .label-cut{display:flex;align-items:center;gap:10px;cursor:pointer}
+#label-custom .label-cut input{margin:0;width:19px;height:19px;flex:none;cursor:pointer}
 @media(max-width:880px){
  .paper{gap:20px;padding:19px;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
  .label-controls select{font-size:16px}
