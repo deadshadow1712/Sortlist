@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createMatcher, matchesCable, normalize } from '../sortlist/www/search.js'
+import { createMatcher, duplicateKey, matchesCable, normalize } from '../sortlist/www/search.js'
 
 test('Suche ignoriert Großschreibung, Akzente und Trennzeichen', () => {
   assert.equal(normalize('  ÜSB - C '), 'usbc')
@@ -35,6 +35,19 @@ test('Synonyme funktionieren in beide Richtungen und nur für ganze Begriffe', (
   assert.ok(createMatcher('Schraubenzieher')('Kreuz-Schraubendreher'))
   assert.ok(createMatcher('Steckerleiste')('Mehrfachsteckdose'))
   assert.ok(!createMatcher('Smartphone')('Handyhülle'))
+})
+
+test('Duplikate erfordern vollständige Namen und berücksichtigen Synonyme', () => {
+  assert.equal(duplicateKey('   -   '), '')
+  assert.equal(duplicateKey('HDMI-Kabel'), duplicateKey(' hdMI kabel  '))
+  assert.equal(duplicateKey('Patchkabel'), duplicateKey('LAN Kabel'))
+  assert.equal(duplicateKey('Netzwerkkabel 2,5m'), duplicateKey('Ethernet-Kabel 2.5 m'))
+  assert.equal(duplicateKey('Kreuz-Schraubenzieher'), duplicateKey('Kreuz Schraubendreher'))
+  assert.notEqual(duplicateKey('WLAN-Kabel'), duplicateKey('LAN-Kabel'))
+  assert.notEqual(duplicateKey('Kabel'), duplicateKey('USB-Kabel'))
+  assert.notEqual(duplicateKey('USB-C-Kabel'), duplicateKey('USB-A-Kabel'))
+  assert.notEqual(duplicateKey('Kabel 25 m'), duplicateKey('Kabel 2,5 m'))
+  assert.notEqual(duplicateKey('Smartphone'), duplicateKey('Handyhülle'))
 })
 
 test('Kabelfinder vergleicht beide Enden unabhängig von der Reihenfolge', () => {

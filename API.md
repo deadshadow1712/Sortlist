@@ -54,7 +54,21 @@ Jede Kiste und jeder Gegenstand kann ein Foto haben. `img` enthält den relative
 | Gegenstand | `GET ./api/items/1/photo?v=7` |
 | Vorschau | `GET ./api/items/1/photo?v=7&thumbnail=1` |
 
-Beim Anlegen und Bearbeiten kannst du unter `img` eine JPEG-Daten-URL (`data:image/jpeg;base64,…`) mit höchstens 1024 Pixeln je Seite senden. Das Limit von 1 MiB gilt für die gesamte JSON-Anfrage. Der Server berücksichtigt die Bildausrichtung, entfernt Metadaten und erzeugt die Vorschau. Sende `thumb` nie mit. Lass `img` beim Bearbeiten weg, um das Foto beizubehalten. Mit `"img": -1` entfernst du es. Beim Löschen eines Gegenstands werden sein Foto und die Vorschau mitgelöscht.
+Beim Anlegen und Bearbeiten kannst du unter `img` eine JPEG-Daten-URL (`data:image/jpeg;base64,…`) mit höchstens 1024 Pixeln je Seite senden. Das Limit von 1 MiB gilt für die gesamte JSON-Anfrage. Der Server berücksichtigt die Bildausrichtung, entfernt Metadaten und erzeugt die Vorschau. Sende `thumb` nie mit. Lass `img` beim Bearbeiten weg, um das Foto beizubehalten. Mit `"img": -1` entfernst du es. Beim Löschen eines Gegenstands wandern Foto und Vorschau mit in den Papierkorb. Die bisherigen Foto-URLs liefern währenddessen HTTP 404.
+
+## Papierkorb
+
+Ein erfolgreiches `DELETE` für einen Gegenstand, eine leere Kiste oder einen leeren Lagerort liefert zusätzlich zu `id` und `inventory` die eindeutige `trash_id` für genau diesen Löschvorgang. Die Versionsprüfung über `If-Match` bleibt bestehen. Der Papierkorb gehört zum gemeinsamen Inventar. Die App holt seinen Inhalt separat ab.
+
+| Aktion | Pfad | Inhalt |
+| --- | --- | --- |
+| Einträge lesen | `GET ./api/trash` | Antwort mit `server_time` und `entries`, neueste zuerst |
+| Wiederherstellen | `POST ./api/trash/{trash_id}/restore` | `{}` für das ursprüngliche Ziel, alternativ `{"box":"K02"}` für einen Gegenstand oder `{"loc":1}` für eine Kiste |
+| Endgültig löschen | `DELETE ./api/trash/{trash_id}` | Ohne Inhalt |
+
+Jeder Eintrag liefert seine Papierkorb-ID als `id`, seinen Typ als `kind` (`item`, `box` oder `place`), Angaben zum ursprünglichen Ziel, `deleted_at` und `expires_at`. Zeitangaben sind Unix-Zeitstempel in Sekunden. Fotos und Vorschaubilder sind in der Liste nicht enthalten.
+
+Beide Schreibaktionen im Papierkorb benötigen nur die eindeutige Papierkorb-ID, keinen `If-Match`-Header. Sie liefern `id` und `inventory`. Die Wiederherstellung erhält die ursprüngliche Inventar-ID und erhöht die Revision. Fehlt das Ziel oder ist der Name eines Lagerorts belegt, bleibt der Eintrag bei HTTP 409 im Papierkorb. Ab genau 30 Tagen sowie nach erfolgreicher Wiederherstellung oder endgültiger Löschung ist die Papierkorb-ID ungültig (HTTP 404).
 
 ## Fehler behandeln
 

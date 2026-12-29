@@ -1,6 +1,7 @@
 import {ApiError, readInventory, writeInventory} from './api.js';
+import {createTrash} from './trash.js';
 import {createPrintOptions} from './label-print.js';
-import {createMatcher, matchesCable, normalize} from './search.js';
+import {createMatcher, duplicateKey, matchesCable, normalize} from './search.js';
 import icons from './lib/icons.js';
 import qr from './lib/encode.mjs';
 
@@ -13,6 +14,8 @@ const selectedBoxes=()=>db.boxes.filter(b=>selection.has(b.id));
 const codeOrder=new Intl.Collator('de',{numeric:true});
 const D=$('#sheet');
 const viewer=$('#viewer');
+const trash=createTrash({icon:I,escape:E,modal,confirmDialog,select,write,handleDenial,
+  inventory:()=>db,busy:()=>pending>0,cableDescription});
 let db=null, selection=new Set();
 let page='boxes',mode='grid',term='',where=0,kind='all',sort='number';
 let favoritesOnly=false,categoryFilter='',cableFilter=null;
@@ -35,7 +38,7 @@ function handleDenial(error){
  // Stop polling and discard queued writes until the user requests a fresh read.
  denied=needsRead=true;
  db=null;selection.clear();resetFilter();
- viewer.close();close();
+ clearUndo();viewer.close();close();
  viewer.querySelector('img').alt='';
  $('#viewer-title').textContent='';
  for(const name of ['#head','#main','#mobile','#toast'])$(name).replaceChildren();
@@ -129,7 +132,7 @@ function write(method,path,data,record,done){
    if(denied)return;
    connectionIssue();
    applyInventory(saved.inventory);
-   done(saved.id);
+   done(saved.id,saved.trash_id);
  }).catch(()=>{
    needsRead=true;
    connectionIssue('Bitte lade den Bestand neu.');
@@ -156,7 +159,9 @@ function layout(){
  $('#head').innerHTML=`<div class="top wrap">
  <button class="brand" data-action="page" data-id="boxes" aria-label="Sortlist Start"><img src="./assets/mark.svg" alt="" width="34" height="36">Sortlist</button>
  <nav aria-label="Hauptnavigation">${Object.keys(pages).map(k=>nav(k)).join('')}</nav>
- <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button><button class="profile" data-action="about" aria-label="Über Sortlist" title="Über Sortlist">${I('settings',21)}</button></div></div>`;
+ <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button>
+ <button class="profile" data-action="trash" aria-label="Papierkorb" title="Papierkorb">${I('trash-2',20)}</button>
+ <button class="profile" data-action="about" aria-label="Über Sortlist" title="Über Sortlist">${I('settings',21)}</button></div></div>`;
  $('#mobile').innerHTML=['boxes','items','scan','places','print'].map(k=>nav(k,true)).join('');
 }
 function render(){
@@ -304,13 +309,51 @@ function codeSvg(b){
  return `<svg role="img" aria-label="QR-Code für ${b.code}" viewBox="-4 -4 ${n+8} ${n+8}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${n+8}" height="${n+8}" fill="white"/><path d="${path}"/></svg>`;
 }
 function modal(title,inner,goBack=null){
+ trash.stop();
  if(stopCam)stopCam();
  back=goBack;
  D.innerHTML=`<div class="sheethead">${back?`<button class="icon" aria-label="Zurück" data-action="back">${I('chevron-left',23)}</button>`:''}<h2>${E(title)}</h2><button class="icon" aria-label="Schließen" data-action="close">${I('x',22)}</button></div><div class="sheetbody">${inner}<p id="error" role="alert"></p></div>`;
  D.setAttribute('aria-label',title);
  if(!D.open)D.showModal();document.body.classList.add('locked');D.scrollTop=0;
+ placeUndo();
 }
-function close(){if(stopCam)stopCam();D.close();document.body.classList.remove('locked');D.innerHTML='';active=null;back=null;queueMicrotask(refresh)}
+function close(){
+ trash.stop();
+ if(stopCam)stopCam();
+ D.close();document.body.classList.remove('locked');D.innerHTML='';active=null;back=null;
+ placeUndo();queueMicrotask(refresh);
+}
+let undo,undoTimer;
+function clearUndo(){
+ clearTimeout(undoTimer);
+ undo?.remove();undo=null;
+}
+function placeUndo(){
+ // An open native dialog makes buttons outside it inert.
+ if(!undo)return;
+ if(Date.now()>=undo.until)return clearUndo();
+ (D.open&&D.querySelector('.inside')?D:document.body).append(undo);
+}
+function offerUndo(label,trashId){
+ clearUndo();
+ if(!trashId)return;
+ undo=document.createElement('div');
+ undo.id='undo';
+ undo.setAttribute('role','status');
+ undo.until=Date.now()+10000;
+ undo.innerHTML=`<span>${E(label)} gelöscht</span><button type="button">${I('rotate-ccw',17)}Rückgängig</button>`;
+ undo.querySelector('button').onclick=()=>{
+   if(pending||!undo)return;
+   if(Date.now()>=undo.until)return clearUndo();
+   clearUndo();
+   write('POST','trash/'+trashId+'/restore',{},null,()=>{
+     if(active&&box(active))detail(active,true);
+     else toast('Wiederhergestellt');
+   });
+ };
+ placeUndo();
+ undoTimer=setTimeout(clearUndo,10000);
+}
 function fail(m){if($('#error')?.textContent===m)return;if($('#error')){$('#error').textContent=m;$('#error').scrollIntoView({block:'nearest'})}else toast(m)}
 function detail(k,preserve=false){
  const b=box(k);if(!b)return;
@@ -520,11 +563,90 @@ function boxForm(k){
    });
  };
 }
+function duplicateSummary(b,a){
+ const meta=[loc(b),b.name,a.category,cableDescription(a),a.note].filter(Boolean).join(' · ');
+ return `<div class="duplicate-info"><strong>${b.code} · ${E(a.name)}</strong>
+ <span>${a.n==null?'Ohne Stückzahl':a.n+' Stück'}</span><small>${E(meta)}</small></div>`;
+}
+function increaseStock(form,b,a,button,hasExtras){
+ // Keep the entire draft, including the selected photo, available on cancel.
+ const draftBack=back,heading=D.querySelector('h2'),original=heading.textContent;
+ const step=document.createElement('form');
+ step.id='increase-stock';
+ const max=99999-a.n;
+ step.innerHTML=`${duplicateSummary(b,a)}
+ ${field('add','Wie viele kommen dazu?',form.elements.qty.value||1,'',
+   'required type="number" inputmode="numeric" min="1" step="1" max="'+max+'"')}
+ <output class="number-preview"></output>
+ ${hasExtras?'<p class="hint">Nur die Stückzahl ändert sich. Neue Angaben und Fotos aus dem Entwurf gehen beim Speichern verloren.</p>':''}
+ ${submit('Bestand erhöhen')}<button type="button" class="link">Abbrechen</button>`;
+ function cancel(){
+   if(pending)return;
+   back=draftBack;
+   heading.textContent=original;
+   D.setAttribute('aria-label',original);
+   step.replaceWith(form);
+   $('#error').textContent='';
+   button.focus();
+ }
+ back=cancel;
+ heading.textContent='Bestand erhöhen';
+ D.setAttribute('aria-label',heading.textContent);
+ form.replaceWith(step);
+ $('#error').textContent='';
+ step.querySelector('.link').onclick=cancel;
+ const amount=step.elements.add;
+ const preview=step.querySelector('output');
+ amount.oninput=()=>{
+   preview.textContent=amount.validity.valid
+     ? a.n+' → '+(a.n+amount.valueAsNumber)+' Stück in '+b.code
+     : 'Bitte gib eine ganze Zahl zwischen 1 und '+max+' ein.';
+ };
+ amount.oninput();
+ amount.focus();
+ amount.select();
+ step.onsubmit=e=>{
+   e.preventDefault();
+   if(pending||!amount.validity.valid)return;
+   // The existing revision protects against another device changing the item.
+   // Omitted optional details and the photo stay exactly as stored.
+   const data={box:b.id,name:a.name,n:a.n+amount.valueAsNumber,note:a.note};
+   write('PUT','items/'+a.id,data,a,()=>detail(b.id));
+ };
+}
+function duplicateHints(form,photo){
+ const names=new Map();
+ for(const b of db.boxes)for(const a of b.items){
+   const key=duplicateKey(a.name);
+   if(!key)continue;
+   if(!names.has(key))names.set(key,[]);
+   names.get(key).push([b,a]);
+ }
+ const panel=form.querySelector('.duplicates'),save=form.querySelector('button[type=submit]');
+ const name=form.elements.namedItem('name');
+ name.oninput=()=>{
+   const matches=names.get(duplicateKey(name.value))||[];
+   panel.hidden=!matches.length;
+   save.innerHTML=I('check',19)+(matches.length?'Trotzdem neu anlegen':'Hinzufügen');
+   panel.innerHTML=`<strong>Bereits vorhanden (${matches.length})</strong><div class="duplicate-list">`+
+     matches.map(([b,a],i)=>`<div class="duplicate">${duplicateSummary(b,a)}
+       ${a.n!=null&&a.n<99999?`<button type="button" class="outline" data-match="${i}">Bestand erhöhen</button>`:''}</div>`).join('')+'</div>';
+   panel.onclick=e=>{
+     const button=e.target.closest('button[data-match]');
+     if(!button||pending||save.disabled)return;
+     const [b,a]=matches[button.dataset.match];
+     const extras=photo().img||['category','connector_a','connector_b','length_m','note']
+       .some(key=>form.elements[key].value.trim());
+     increaseStock(form,b,a,button,extras);
+   };
+ };
+}
 function itemForm(k,itemId){
  const b=box(k)||db.boxes.find(v=>!where||where===v.loc)||db.boxes[0];if(!b)return boxForm();
  const a=b.items.find(v=>v.id===itemId);
  modal(a?'Gegenstand bearbeiten':'Neuer Gegenstand',`<form id="itemform">
  ${field('name','Bezeichnung',a?.name,'z. B. HDMI-Kabel','required maxlength="100"')}
+ ${a?'':'<section class="duplicates" aria-live="polite" hidden></section>'}
  ${photoField(true)}
  <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.code+' · '+title(v)]),b.id)}</label>
  ${field('qty','Stückzahl (optional)',a?.n??'','Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
@@ -534,6 +656,7 @@ function itemForm(k,itemId){
  </form>`,active?()=>detail(b.id):null);
  const form=$('#itemform');
  const photo=photoEditor(form,a?.img);
+ if(!a)duplicateHints(form,photo);
  form.onsubmit=e=>{
    e.preventDefault();
    if(form.querySelector('button[type=submit]').disabled)return;
@@ -680,6 +803,7 @@ document.addEventListener('click',async e=>{
   case 'clear':resetFilter();close();render();break;
   case 'byplace':toPage('boxes');where=Number(k);render();break;
   case 'about':about();break;
+  case 'trash':clearUndo();trash.open();break;
   case 'close':close();break;
   case 'back':if(back)back();else close();break;
   case 'newbox':boxForm();break;
@@ -696,22 +820,23 @@ document.addEventListener('click',async e=>{
    });
    break;
   case 'delitem':
-   confirmDialog('Gegenstand löschen?',a.name+' aus '+b.code+' entfernen?','Löschen',()=>{
-     write('DELETE','items/'+a.id,undefined,a,()=>{
+   confirmDialog('Gegenstand löschen?',a.name+' aus '+b.code+' für 30 Tage in den Papierkorb verschieben?','Löschen',()=>{
+     write('DELETE','items/'+a.id,undefined,a,(_,trashId)=>{
        if(active)detail(k);
-       else{close();toast('Gegenstand entfernt')}
+       else close();
+       offerUndo(a.name,trashId);
      });
    },()=>itemForm(k,a.id));break;
   case 'delbox':
    if(b.items.length)return;
-   confirmDialog(b.code+' löschen?','Der QR-Code für '+b.code+' verliert damit seine Funktion.','Löschen',()=>{
-     write('DELETE','boxes/'+k,undefined,b,()=>{close();toast('Kiste gelöscht')});
+   confirmDialog(b.code+' löschen?','Die Kiste bleibt 30 Tage im Papierkorb. Ihr QR-Code funktioniert wieder, wenn du sie wiederherstellst.','Löschen',()=>{
+     write('DELETE','boxes/'+k,undefined,b,(_,trashId)=>{close();offerUndo(b.code,trashId)});
    },()=>boxForm(k));break;
   case 'delplace':{
    const place=db.places.find(p=>p.id===Number(k));
    if(!place||db.boxes.some(v=>v.loc===place.id)||db.places.length<2)return;
-   confirmDialog('Ort löschen?','Diesen leeren Lagerort entfernen?','Löschen',()=>{
-     write('DELETE','places/'+place.id,undefined,place,()=>{close();toast('Ort gelöscht')});
+   confirmDialog('Ort löschen?',place.name+' für 30 Tage in den Papierkorb verschieben?','Löschen',()=>{
+     write('DELETE','places/'+place.id,undefined,place,(_,trashId)=>{close();offerUndo(place.name,trashId)});
    },()=>placeForm(place.id));break;
   }
   case 'scan':scan();break;
@@ -774,6 +899,6 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&stopCam&&D
 window.addEventListener('pagehide',()=>{if(stopCam)close()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 window.addEventListener('online',refresh);
-window.addEventListener('pageshow',refresh);
+window.addEventListener('pageshow',()=>{placeUndo();refresh()});
 setInterval(refresh,5000);
 refresh();

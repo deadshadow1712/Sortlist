@@ -6,6 +6,8 @@ Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Numm
 
 **Version 0.5.0** ergänzt [Favoriten, eigene Kategorien, die Suche mit Synonymen und einen Kabelfinder](sortlist/DOCS.md#gegenstände-finden). Wähle etwa USB-C und HDMI mit einer Mindestlänge von 2 Metern. Die Reihenfolge der Anschlüsse ist egal.
 
+Beim Anlegen zeigt Sortlist passende Gegenstände in anderen Kisten an. Du kannst den Bestand erhöhen oder einen neuen Eintrag anlegen. Gelöschte Einträge lassen sich zehn Sekunden lang direkt zurückholen und bleiben bis zu 30 Tage im [Papierkorb](sortlist/DOCS.md#papierkorb).
+
 Für den Druck gibt es 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie Schnittlinien für Normalpapier in A4, A5 und A6. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
 
 Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfläche nutzt die [HTTP-Schnittstelle](API.md) von FastAPI. Geöffnete Übersichten und Kisten prüfen alle fünf Sekunden, ob sich etwas geändert hat.
@@ -43,13 +45,15 @@ node --test tests/*.test.mjs
 
 Die Tests nutzen temporäre Datenbanken. Sie prüfen unter anderem gleichzeitige Änderungen, Neustarts, Lagerorte, Fotos, QR-Codes und die Druckpositionen auf mehreren Bögen.
 
-Die optionalen Browsertests prüfen Fotos, Gegenstandssuche und Etikettendruck in der mobilen Ansicht und am Desktop.
+Die optionalen Browsertests prüfen Fotos, Suche, Duplikate, Papierkorb und Etikettendruck in der mobilen Ansicht und am Desktop.
 
 ```sh
 python -m pip install playwright
 python -m playwright install chromium
 python -m unittest discover -s tests -p item_photos.py -v
 python -m unittest discover -s tests -p item_search.py -v
+python -m unittest discover -s tests -p duplicates.py -v
+python -m unittest discover -s tests -p trash_ui.py -v
 python -m unittest discover -s tests -p label_printing.py -v
 ```
 
