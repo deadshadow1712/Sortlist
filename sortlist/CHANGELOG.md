@@ -2,6 +2,7 @@
 
 ## 0.5.0
 
+- Beim Markieren von Text bleibt das Formular offen, auch wenn du die Maustaste außerhalb des Fensters loslässt. Ein Klick auf den Hintergrund schließt es weiterhin.
 - Markiere Gegenstände mit dem Stern. Sie stehen auf allen Geräten oben in der Liste und in ihrer Kiste.
 - Wähle eine Kategorie oder gib eine eigene ein. Unter „Inhalte“ kannst du die Liste danach filtern.
 - Die Suche kombiniert mehrere Wörter und findet etwa LAN-Kabel und Netzwerkkabel unter beiden Bezeichnungen.
