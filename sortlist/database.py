@@ -66,8 +66,20 @@ def initialize(path: Path):
                     conn.execute("UPDATE boxes SET code=printf('K%02d',id) WHERE place_id=?", (place["id"],))
                 else:
                     renumber(conn, place["id"])
-            conn.execute("PRAGMA user_version = 3")
-        elif version != 3:
+            version = 3
+        if version == 3:
+            # Keep existing item IDs, photos and revisions. No guesswork from names or notes.
+            conn.execute("ALTER TABLE items ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 "
+                         "CHECK(favorite IN (0, 1))")
+            conn.execute("ALTER TABLE items ADD COLUMN category TEXT NOT NULL DEFAULT '' "
+                         "CHECK(length(category) <= 45)")
+            for column in ("connector_a", "connector_b"):
+                conn.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT NOT NULL DEFAULT '' "
+                             f"CHECK(length({column}) <= 40)")
+            conn.execute("ALTER TABLE items ADD COLUMN length_cm INTEGER "
+                         "CHECK(length_cm BETWEEN 1 AND 999999)")
+            conn.execute("PRAGMA user_version = 4")
+        elif version != 4:
             raise RuntimeError(f"Unbekannte Sortlist-Datenbankversion {version}")
 
 
@@ -133,13 +145,17 @@ def snapshot(conn):
             "img": photo_url if row["has_photo"] else -1, "items": [],
         }
     for row in conn.execute("""
-        SELECT i.id, i.box_id, i.name, i.quantity, i.note, i.rev, p.id AS photo_id
+        SELECT i.id, i.box_id, i.name, i.quantity, i.note, i.rev, p.id AS photo_id,
+               i.favorite, i.category, i.connector_a, i.connector_b, i.length_cm
         FROM items AS i LEFT JOIN item_photos AS p ON p.item_id = i.id ORDER BY i.id
     """):
         photo_url = f"./api/items/{row['id']}/photo?v={row['photo_id']}"
         boxes[row["box_id"]]["items"].append({
             "id": row["id"], "name": row["name"], "note": row["note"],
             "n": row["quantity"], "rev": row["rev"],
+            "favorite": bool(row["favorite"]), "category": row["category"],
+            "connector_a": row["connector_a"], "connector_b": row["connector_b"],
+            "length_cm": row["length_cm"],
             "img": photo_url if row["photo_id"] else -1,
             "thumb": photo_url + "&thumbnail=1" if row["photo_id"] else -1,
         })
