@@ -28,9 +28,9 @@ class ItemSearch(unittest.TestCase):
         self.addCleanup(setattr, server, "should_exit", True)
 
         pw = self.enterContext(sync_playwright())
-        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
-        self.addCleanup(browser.close)
-        self.phone = browser.new_page(viewport={"width": 375, "height": 812}, is_mobile=True, has_touch=True)
+        self.browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        self.addCleanup(self.browser.close)
+        self.phone = self.browser.new_page(viewport={"width": 375, "height": 812}, is_mobile=True, has_touch=True)
         errors = []
         self.phone.on("pageerror", lambda exc: errors.append(str(exc)))
         self.addCleanup(self.assertEqual, errors, [])
@@ -41,6 +41,34 @@ class ItemSearch(unittest.TestCase):
         data = {"box": box, "name": name, "n": None, **details}
         response = self.phone.request.post(self.url + "api/items", data=data)
         self.assertTrue(response.ok, response.text())
+
+    def test_dragging_text_onto_backdrop_keeps_place_open(self):
+        page = self.browser.new_page(viewport={"width": 1280, "height": 900})
+        page.set_default_timeout(6000)
+        page.goto(self.url)
+        page.locator('#head [data-id="places"]').click()
+        page.locator('[data-action="place"]').click()
+        sheet = page.locator("#sheet")
+        name = sheet.locator('#placeform input[name="name"]')
+        name.fill("Dominik Keller")
+        field = name.bounding_box()
+        y = field["y"] + field["height"] / 2
+        outside = sheet.bounding_box()["x"] - 30
+        page.mouse.move(field["x"] + field["width"] - 25, y)
+        page.mouse.down()
+        page.mouse.move(outside, y, steps=10)
+        page.mouse.up()
+        expect(sheet).to_be_visible(timeout=1000)
+        expect(name).to_have_value("Dominik Keller")
+        self.assertEqual(name.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)"), "Dominik Keller")
+        page.keyboard.type("Werkstatt")
+        expect(name).to_have_value("Werkstatt")
+        page.mouse.click(outside, y)
+        expect(sheet).not_to_be_visible()
+        page.locator('[data-action="place"]').click()
+        expect(name).to_have_value("Keller")
+        page.keyboard.press("Escape")
+        expect(sheet).not_to_be_visible()
 
     def test_synonyms_categories_and_favorites(self):
         self.seed("K01", "Hammer", category="Werkzeug")

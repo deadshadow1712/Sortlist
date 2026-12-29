@@ -735,7 +735,23 @@ D.addEventListener('cancel',e=>{
  e.preventDefault();
  if(!pending)close();
 });
-D.addEventListener('click',e=>{if(pending||e.target!==D)return;const r=D.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)close()});
+// A drag from an input to the backdrop can produce a click targeting the dialog.
+// Only dismiss if the press and the release were both on the backdrop.
+function onBackdrop(event){
+ if(event.target!==D)return false;
+ const r=D.getBoundingClientRect();
+ return event.clientY<r.top||event.clientY>r.bottom||event.clientX<r.left||event.clientX>r.right;
+}
+let pressedBackdrop=false;
+D.addEventListener('pointerdown',e=>{
+ pressedBackdrop=e.isPrimary&&e.button===0&&onBackdrop(e);
+},true);
+D.addEventListener('pointercancel',()=>{pressedBackdrop=false});
+D.addEventListener('click',e=>{
+ const dismiss=pressedBackdrop&&!pending&&onBackdrop(e);
+ pressedBackdrop=false;
+ if(dismiss)close();
+});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stopCam&&D.querySelector('video')?.srcObject)close()});
 window.addEventListener('pagehide',()=>{if(stopCam)close()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
