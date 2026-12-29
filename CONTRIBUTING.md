@@ -12,12 +12,12 @@ Für automatische Entwürfe muss unter **Settings → Actions → General → Wo
 ### Hauptbranch schützen
 
 1. Gehe in [Settings → Rules → Rulesets](https://github.com/deadshadow1712/Sortlist/settings/rules) auf **New ruleset → New branch ruleset**.
-2. Trage unter **Ruleset Name** den Namen `main schützen` ein. Stelle **Enforcement status** auf **Active**. Lass die **Bypass list** leer.
+2. Trage unter **Ruleset Name** den Namen `main schützen` ein. Stelle **Enforcement status** auf **Active**.
 3. Wähle **Add target → Include default branch**. Prüfe, dass `main` der Standardbranch ist.
-4. Aktiviere **Restrict deletions**, **Block force pushes** und **Require a pull request before merging**. Mit **0** erforderlichen Freigaben kannst du auch selbst erstellte Pull Requests nach deiner Prüfung mergen. **Restrict updates** bleibt aus.
-5. Aktiviere **Require status checks to pass** und füge über **Add checks** den Check **Sortlist prüfen** hinzu. Falls der Check noch fehlt, lass ihn einmal laufen und ergänze ihn anschließend. Klicke auf **Create**.
+4. Wähle unter **Bypass list → Add bypass** ausschließlich **Repository admin** und stelle **For pull requests only** ein.
+5. Aktiviere **Restrict updates**, **Restrict deletions**, **Block force pushes** und **Require a pull request before merging**. Lass **Required approvals** auf **0** und speichere die Regel. So können ausschließlich Repository-Admins über einen Pull Request mergen. Auch sie können nicht direkt auf `main` pushen.
 
-Der Check verlangt bei einem Pull Request nach `main` den Quellbranch `test` aus diesem Repository. Erst die Wahl als Pflichtprüfung macht einen fehlgeschlagenen Check zur Sperre.
+Der Check **Sortlist prüfen** meldet einen Fehler, wenn ein Pull Request nach `main` nicht aus dem eigenen Branch `test` kommt. Prüfe deshalb vor dem Merge den Quellbranch und das Ergebnis. Um den Check auch für Admins verbindlich zu machen, verwende eine separate Regel für `main` mit **Require status checks to pass → Sortlist prüfen** und leerer **Bypass list**.
 
 ## Test-App
 
