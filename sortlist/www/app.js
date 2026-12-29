@@ -1,0 +1,378 @@
+import {buildLabels} from './labels.js';
+import icons from './lib/icons.js';
+import qr from './lib/encode.mjs';
+
+const $=sel=>document.querySelector(sel);
+const E=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const I=(k,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.package}</svg>`;
+const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
+const fields=['USB-Kabel','Bild & Video','Netzwerkkabel','Netzteile','Werkzeug','Elektronik'];
+const itemSeed=[
+ [['USB-C auf USB-C',3,'1 m'],['USB-A auf USB-C',2,'Ladekabel'],['Lightning-Kabel',1,'iPhone'],['Micro-USB',null,'Datenkabel']],
+ [['HDMI-Kabel',3,'2 m, 4K'],['HDMI-Adapter',1,'HDMI auf VGA'],['DisplayPort-Kabel',2,'Monitor'],['DVI-Adapter',1,'DVI auf HDMI'],['VGA-Kabel',1,'Monitor']],
+ [['LAN-Kabel blau',3,'Cat 6, 2 m, RJ45'],['LAN-Kabel gelb',1,'Cat 5e, 1 m'],['Patchkabel grau',2,'Cat 6a, RJ45']],
+ [['USB-C-Ladegerät',3,'20 W'],['USB-A-Netzteil',2,'5 V'],['Schnellladegerät',1,'65 W']],
+ [['Kreuzschlitzschraubendreher',2,'PH1, PH2'],['Schlitzschraubendreher',2,''],['Kombizange',1,''],['Seitenschneider',1,''],['Spitzzange',1,'']],
+ [['ESP32-Board',4,'Mikrocontroller'],['Steckbrett',1,'Breadboard'],['Jumper-Kabel',null,'Dupont, bunt']]
+];
+const key='sortlist.demo.v1', D=$('#sheet');
+const id=n=>'K'+String(n).padStart(2,'0');
+function fresh(){
+ let i=0;
+ return {places:[{id:1,name:'Keller'}],boxes:Array.from({length:10},(_,k)=>({id:id(k+1),name:fields[k]||'',loc:1,img:k<6?k:-1,items:(itemSeed[k]||[]).map(([name,n,note])=>({id:++i,name,n,note}))})),last:10,item:i,place:1}
+}
+let db=fresh(),storageOK=true;
+try{const saved=localStorage.getItem(key);if(saved)db=JSON.parse(saved)}catch{storageOK=false}
+let page='boxes',mode='grid',term='',where=0,kind='all',sort='number',selection=new Set(db.boxes.map(b=>b.id));
+let toastTimer,active=null,back=null,stopCam=null;
+const loc=b=>db.places.find(p=>p.id===b.loc)?.name||'Ohne Ort';
+const box=k=>db.boxes.find(b=>b.id===k);
+const title=b=>b.name||'Freie Kiste';
+const chars=s=>(''+s).toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/g,'ss').replace(/[\W_]+/g,'');
+const match=(...v)=>chars(v.join(' ')).includes(chars(term.trim()));
+const howMany=n=>n===0?'Leer':n===1?'1 Eintrag':n+' Einträge';
+const count=n=>n===1?'1 Kiste':n+' Kisten';
+const toast=m=>{clearTimeout(toastTimer);$('#toast').textContent=m;$('#toast').className='show';toastTimer=setTimeout(()=>$('#toast').className='',2600)};
+function save(msg){
+ try{localStorage.setItem(key,JSON.stringify(db));storageOK=true}catch{storageOK=false}
+ if(!storageOK)toast('Speicher voll oder gesperrt. Änderung gilt nur bis zum Neuladen.');
+ else if(msg)toast(msg);
+ render();
+}
+function resetFilter(){term='';where=0;kind='all';sort='number'}
+function nav(k,m=false){
+ if(k==='scan')return `<button class="mob-scan" data-action="scan"><span>${I('scan-qr-code',25)}</span>Scannen</button>`;
+ const p=pages[k];
+ return `<button data-action="page" data-id="${k}" ${page===k?'aria-current="page"':''}>${I(p[1],m?23:19)}${m&&k==='items'?'Inhalte':m&&k==='places'?'Orte':p[0]}</button>`
+}
+function layout(){
+ document.title=`${pages[page][2]} · Sortlist`;
+ $('#head').innerHTML=`<div class="top wrap">
+ <button class="brand" data-action="page" data-id="boxes" aria-label="Sortlist Start"><img src="./assets/mark.svg" alt="" width="34" height="36">Sortlist</button>
+ <nav aria-label="Hauptnavigation">${Object.keys(pages).map(k=>nav(k)).join('')}</nav>
+ <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button><button class="profile" data-action="about" aria-label="Über diesen Prototyp und Einstellungen" title="Einstellungen">${I('settings',21)}</button></div></div>`;
+ $('#mobile').innerHTML=['boxes','items','scan','places','print'].map(k=>nav(k,true)).join('');
+}
+function render(){
+ layout();
+ let isBox=page==='boxes',isLabel=page==='print',canFilter=isBox||page==='items';
+ let numb=isBox?db.boxes.length:page==='items'?db.boxes.flatMap(b=>b.items).length:db.places.length;
+ let action=isBox?'newbox':page==='places'?'newplace':isLabel?'pdf':'newitem';
+ let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'PDF erstellen':'Hinzufügen';
+ let filt=where||kind!=='all'||sort!=='number';
+ $('#main').innerHTML=`<div class="wrap content">
+ <div class="heading"><h1>${pages[page][2]}${!isLabel?` <span>${numb}</span>`:''}</h1>
+ <button class="primary" data-action="${action}" ${isLabel&&!selection.size?'disabled':''}>${I(isLabel?'file-down':'plus',21)}${add}</button></div>
+ ${canFilter?`<div class="bar"><label class="search">${I('search',21)}
+ <input id="q" type="search" autocomplete="off" placeholder="${isBox?(window.innerWidth<435?'Kisten und Inhalte':'Kisten und Inhalte durchsuchen'):'Gegenstände suchen'}" aria-label="Inventar durchsuchen" value="${E(term)}">${term?'':'<kbd>/</kbd>'}</label>
+ <button class="outline filters ${filt?'on':''}" data-action="filter" aria-label="Filtern und sortieren">${I('sliders-horizontal',18)}<span>Filter</span></button>
+ ${isBox?`<div class="switch" role="group" aria-label="Darstellung">${['grid','list'].map((m,i)=>`<button aria-label="${i?'Listenansicht':'Rasteransicht'}" aria-pressed="${mode===m}" data-action="mode" data-id="${m}">${I(i?'list':'layout-grid',20)}</button>`).join('')}</div>`:''}</div>`:''}
+ ${isLabel?`<div class="paper"><div>${I('printer',23)}<div><b>Avery Zweckform 3490</b><small>A4 · 24 Etiketten · 70 × 36 mm</small></div></div><div><b id="num">${selection.size} ausgewählt</b><button class="link" data-action="selectall">${selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen'}</button></div></div>
+ <p class="hint">Der Code bleibt gleich, wenn du den Inhalt änderst. Drucke den Bogen zuerst bei 100 % auf Normalpapier und teste ihn mit dem Sortlist-Scanner.</p>`:''}
+ ${storageOK?'':'<p class="storage-warning" role="alert">Der Browserspeicher ist voll oder gesperrt. Änderungen können beim Neuladen verloren gehen.</p>'}
+ <div id="results"></div>
+ <footer><button data-action="about">${I('info',15)} Prototyp mit Beispieldaten</button><span>Speicherung nur in diesem Browser</span></footer>
+ </div>`;
+ results();
+}
+function visual(b,s=''){
+ const im=b.img;
+ let pic=typeof im==='string'?`<img class="real" alt="" src="${E(im)}">`:im>=0?`<div class="stock p${im}"></div>`:`<div class="unused">${I('package-open',55)}</div>`;
+ return `<div class="art ${s}">${pic}</div>`
+}
+function card(b){
+ let matches=term.trim()?b.items.filter(a=>match(a.name,a.note)).map(a=>a.name):[];
+ return `<article class="card">
+ <button class="tile" data-action="box" data-id="${b.id}" aria-label="${b.id} ${E(title(b))} öffnen">
+ ${visual(b)}<span class="code">${b.id}</span>
+ <div class="caption"><strong>${E(title(b))}</strong><div class="sub">${I('map-pin',16)}<span>${E(loc(b))}</span><em>·</em>${howMany(b.items.length)}</div>
+ ${matches.length?`<div class="match">${I('search',14)}${E(matches[0])}${matches.length>1?' u. a.':''}</div>`:''}</div>
+ </button><button class="qrbtn" data-action="qr" data-id="${b.id}" aria-label="QR-Code ${b.id}" title="QR-Code anzeigen">${I('qr-code',19)}</button>
+ </article>`
+}
+function results(){
+ const el=$('#results');
+ let html='';
+ let list=db.boxes.filter(b=>!where||where===b.loc);
+ if(sort==='name')list.sort((a,b)=>title(a).localeCompare(title(b),'de'));
+ if(page==='boxes'){
+  const filtered=list.filter(b=>(kind==='all'||(kind==='full')===!!b.items.length)&&(match(b.id,b.name,loc(b),title(b))||b.items.some(a=>match(a.name,a.note))));
+  if(filtered.length)html=`<div class="tiles ${mode}">${filtered.map(card).join('')}</div>`;
+ } else if(page==='items'){
+  const items=list.flatMap(b=>b.items.filter(a=>match(b.id,b.name,a.name,a.note,loc(b))&&(kind==='all'||(kind==='counted')===(a.n!=null))).map(a=>[b,a]));
+  if(sort==='name')items.sort((a,b)=>a[1].name.localeCompare(b[1].name,'de'));
+  if(items.length)html=`<div class="rows">${items.map(([b,a])=>row(b,a,true)).join('')}</div>`;
+ } else if(page==='places'){
+  html=`<div class="locations">${db.places.map(p=>{
+    const bs=db.boxes.filter(b=>b.loc===p.id);
+    return `<section class="location"><div class="inline"><div class="lead">${I('warehouse',24)}<div><h2>${E(p.name)}</h2><small>${count(bs.length)} · ${howMany(bs.flatMap(b=>b.items).length)}</small></div></div><button class="icon" data-action="place" data-id="${p.id}" aria-label="Ort bearbeiten">${I('pencil',18)}</button></div>
+    <div class="tags">${bs.map(b=>`<button data-action="box" data-id="${b.id}" title="${E(title(b))}">${b.id}</button>`).join('')}</div>
+    <button class="outline" data-action="byplace" data-id="${p.id}">Kisten anzeigen</button></section>`}).join('')}</div>`;
+ } else {
+  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b.id)}<div><strong>${b.id}</strong><small>${E(title(b))}</small></div></label>`).join('')}</div>`
+ }
+ const filtersActive=term.trim()||where||kind!=='all';
+ el.innerHTML=(where&&page!=='places'&&page!=='print'?`<button class="chip" data-action="clear">${I('map-pin',15)}${E(db.places.find(l=>l.id===where)?.name)}${I('x',15)}</button>`:'')+(html||`<div class="nothing">${I('package-search',40)}<h2>${filtersActive?'Keine Treffer':'Noch keine Einträge'}</h2><button class="link" data-action="${filtersActive?'clear':page==='items'?'newitem':'newbox'}">${filtersActive?'Suche und Filter zurücksetzen':page==='items'?'Gegenstand hinzufügen':'Kiste anlegen'}</button></div>`);
+}
+function row(b,a,all=false){
+ const extra=all?[b.id,title(b),loc(b)].join(' · '):a.note;
+ return `<div class="row"><button data-action="item" data-id="${b.id}" data-key="${a.id}" class="rowbody">
+ ${all?visual(b,'mini'):`<span class="itemicon">${I(['usb','cable','cable','plug','wrench','cpu'][Number(b.img)]||'package',21)}</span>`}
+ <div><b>${E(a.name)}</b>${extra?`<small>${E(extra)}</small>`:''}</div></button>
+ ${a.n==null?`<button class="uncounted" data-action="item" data-id="${b.id}" data-key="${a.id}" title="Menge optional">Ohne Menge</button>`:`<div class="step"><button aria-label="${E(a.name)} verringern" data-action="dec" data-id="${b.id}" data-key="${a.id}" ${a.n===0?'disabled':''}>${I('minus',16)}</button><button title="Menge eingeben" aria-label="${E(a.name)} ${a.n} Stück bearbeiten" data-action="item" data-id="${b.id}" data-key="${a.id}">${a.n}</button><button aria-label="${E(a.name)} erhöhen" data-action="inc" data-id="${b.id}" data-key="${a.id}" ${a.n>=99999?'disabled':''}>${I('plus',16)}</button></div>`}
+ </div>`
+}
+function codeSvg(k){
+ const q=qr(0,'Q');q.addData('sortlist:v1:'+k);q.make();let n=q.getModuleCount(),path='';
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))path+=`M${x} ${y}h1v1h-1z`;
+ return `<svg role="img" aria-label="QR-Code für ${k}" viewBox="-4 -4 ${n+8} ${n+8}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${n+8}" height="${n+8}" fill="white"/><path d="${path}"/></svg>`;
+}
+function modal(title,inner,goBack=null){
+ if(stopCam)stopCam();
+ back=goBack;
+ D.innerHTML=`<div class="sheethead">${back?`<button class="icon" aria-label="Zurück" data-action="back">${I('chevron-left',23)}</button>`:''}<h2>${E(title)}</h2><button class="icon" aria-label="Schließen" data-action="close">${I('x',22)}</button></div><div class="sheetbody">${inner}<p id="error" role="alert"></p></div>`;
+ D.setAttribute('aria-label',title);
+ if(!D.open)D.showModal();document.body.classList.add('locked');D.scrollTop=0;
+}
+function close(){if(stopCam)stopCam();D.close();document.body.classList.remove('locked');D.innerHTML='';active=null;back=null}
+function fail(m){if($('#error')?.textContent===m)return;if($('#error')){$('#error').textContent=m;$('#error').scrollIntoView({block:'nearest'})}else toast(m)}
+function detail(k,preserve=false){
+ const b=box(k);if(!b)return;
+ const scroll=preserve?D.scrollTop:0;
+ active=k;
+ modal('Kiste '+k,`
+ <div class="hero">${visual(b,'medium')}<div><h3>${E(title(b))}</h3><div class="sub">${I('map-pin',16)}${E(loc(b))}</div></div></div>
+ <div class="pair"><button data-action="editbox" data-id="${k}" class="outline">${I('pencil',17)}Bearbeiten</button><button data-action="qr" data-id="${k}" class="outline">${I('qr-code',18)}QR-Code</button></div>
+ <div class="sect"><h3>Inhalt <span>${b.items.length}</span></h3></div>
+ <div class="inside">${b.items.map(a=>row(b,a)).join('')||'<p class="hint">In dieser Kiste ist noch nichts erfasst.</p>'}</div>
+ <button data-action="newitem" data-id="${k}" class="primary wide">${I('plus')}Gegenstand hinzufügen</button>`);
+ D.scrollTop=scroll;
+}
+function showCode(k){
+ const b=box(k);
+ modal('QR-Code',`<div class="qrbig">${codeSvg(k)}<h3>${k} · ${E(title(b))}</h3><p class="hint">Mit dem Sortlist-Scanner öffnen. Wenn sich der Inhalt ändert, bleibt der Code gültig.</p></div>
+ <button class="primary wide" data-action="pdf" data-id="${k}">${I('printer')}Einzeletikett als PDF</button>
+ <button data-action="page" data-id="print" class="link wide">Zum Etikettenbogen</button>`,active?()=>detail(k):null)
+}
+function select(name,choices,val){return `<div class="select"><select name="${name}">${choices.map(([v,t])=>`<option value="${E(v)}" ${String(v)===String(val)?'selected':''}>${E(t)}</option>`).join('')}</select>${I('chevron-down',17)}</div>`}
+function field(name,text,v='',ph='',extra=''){return `<label>${E(text)}<input name="${name}" value="${E(v)}" placeholder="${E(ph)}" ${extra}></label>`}
+const submit=(t='Speichern')=>`<button type="submit" class="primary wide">${I('check',19)}${t}</button>`;
+const byLoc=()=>db.places.map(p=>[p.id,p.name]);
+function filter(){
+ modal('Filtern und sortieren',`<form id="filters">
+ <label>Lagerort${select('loc',[[0,'Alle Lagerorte'],...byLoc()],where)}</label>
+ <label>${page==='items'?'Menge':'Belegung'}${select('kind',page==='items'?[['all','Alle Gegenstände'],['counted','Mit Stückzahl'],['none','Ohne Stückzahl']]:[['all','Alle Kisten'],['full','Mit Inhalt'],['empty','Leere Kisten']],kind)}</label>
+ <label>Reihenfolge${select('sort',[['number','Kistennummer'],['name','Name von A bis Z']],sort)}</label>
+ ${submit('Anwenden')}<button type="button" class="link" data-action="clear">Zurücksetzen</button></form>`)
+}
+
+
+function boxForm(k){
+ const orig=box(k),b=orig||{id:id(db.last+1),name:'',loc:where||db.places[0].id,img:-1};
+ let img=b.img;
+ modal(orig?k+' bearbeiten':'Neue Kiste · '+b.id,`<form id="boxform">
+ ${field('name','Name',b.name,'z. B. Audiokabel','maxlength="55"')}
+ <label>Lagerort${select('loc',byLoc(),b.loc)}</label>
+ <div id="photos"></div>
+ ${submit(orig?'Speichern':'Kiste anlegen')}
+ ${orig&&!b.items.length?`<button type="button" class="link danger" data-action="delbox" data-id="${k}">Leere Kiste löschen</button>`:''}
+ </form>`,orig?()=>detail(k):null);
+ const form=$('#boxform');
+ function photoUI(){
+  form.querySelector('#photos').innerHTML=`<div class="photoform">${visual({img},'mini')}<label class="outline">${I('camera',18)}${img===-1?'Foto hinzufügen':'Foto ändern'}<input type="file" accept="image/*" class="hide"></label>${img!==-1?`<button class="icon" title="Foto entfernen" aria-label="Foto entfernen" type="button">${I('trash-2',17)}</button>`:''}</div>`;
+  const del=form.querySelector('#photos button');if(del)del.onclick=()=>{img=-1;photoUI()};
+  form.querySelector('input[type=file]').onchange=async e=>{
+    let file=e.target.files[0];if(!file)return;
+    const saveBtn=form.querySelector('button[type=submit]');saveBtn.disabled=true;
+    try{img=(await canvasFile(file,680)).toDataURL('image/jpeg',.77);photoUI()}
+    catch{fail('Dieses Foto lässt sich nicht lesen. Bitte ein anderes wählen.')}
+    finally{saveBtn.disabled=false}
+  }
+ }
+ photoUI();
+ form.onsubmit=e=>{
+   e.preventDefault();const f=new FormData(form);
+   const name=String(f.get('name')).trim();
+   if(!name&&!orig)return fail('Bitte gib einen Namen ein.');
+   Object.assign(b,{name,loc:Number(f.get('loc')),img});
+   if(!orig){b.items=[];db.boxes.push(b);db.last++;selection.add(b.id)}
+   if(where&&where!==b.loc)where=0;
+   save();detail(b.id);
+ };
+}
+function itemForm(k,itemId){
+ const b=box(k)||db.boxes.find(v=>!where||where===v.loc)||db.boxes[0];if(!b)return boxForm();
+ const a=b.items.find(v=>v.id===itemId);
+ modal(a?'Gegenstand bearbeiten':'Neuer Gegenstand',`<form id="itemform">
+ ${field('name','Bezeichnung',a?.name,'z. B. HDMI-Kabel','required maxlength="100"')}
+ <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.id+' · '+title(v)]),b.id)}</label>
+ ${field('qty','Stückzahl (optional)',a?.n??'','Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
+ ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
+ ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
+ </form>`,active?()=>detail(b.id):null);
+ const form=$('#itemform');form.onsubmit=e=>{
+   e.preventDefault();const f=new FormData(form),target=box(f.get('target'));
+   const fields={name:String(f.get('name')).trim(),note:String(f.get('note')).trim(),n:f.get('qty')===''?null:Number(f.get('qty'))};
+   if(!fields.name)return fail('Bitte gib eine Bezeichnung ein.');
+   const v=a||{id:++db.item};
+   if(a&&b!==target)b.items=b.items.filter(x=>x.id!==v.id);
+   Object.assign(v,fields);
+   if(!a||target!==b)target.items.push(v);
+   save('Gespeichert in '+target.id);if(active||!a||target!==b)detail(target.id);else close();
+ };
+}
+function placeForm(n){
+ const p=db.places.find(v=>v.id===n);
+ const del=p&&!db.boxes.some(b=>b.loc===p.id)&&db.places.length>1;
+ modal(p?'Lagerort bearbeiten':'Neuer Lagerort',`<form id="placeform">
+ ${field('name','Bezeichnung',p?.name,'z. B. Arbeitszimmer','required maxlength="45"')}
+ ${submit(p?'Speichern':'Lagerort anlegen')}${del?'<button type="button" class="link danger" data-action="delplace" data-id="'+n+'">Ort löschen</button>':''}</form>`);
+ $('#placeform').onsubmit=e=>{
+  e.preventDefault();const name=String(new FormData(e.target).get('name')).trim();
+  if(!name)return fail('Bitte gib eine Bezeichnung ein.');
+  if(db.places.some(v=>v!==p&&chars(v.name)===chars(name)))return fail('Der Name ist schon vergeben.');
+  if(p)p.name=name;else db.places.push({id:++db.place,name});
+  close();save('Lagerort gespeichert');
+ }
+}
+function confirmDialog(title,text,yes,fn,cancel){
+ modal(title,`<p class="hint">${E(text)}</p><div class="pair"><button class="outline" id="cancel">Abbrechen</button><button class="primary warn" id="confirm">${E(yes)}</button></div>`);
+ $('#cancel').onclick=cancel;$('#confirm').onclick=fn;
+}
+function about(){
+ modal('Über Sortlist',`<div class="about">
+ <img src="./assets/mark.svg" width="50" height="51" alt=""><h3>Dein privater Entwurf</h3>
+ <p>Die zehn Kisten sind Beispiele. Änderungen und eigene Fotos bleiben im Speicher dieses Browsers. Es gibt noch keine Verbindung zu Home Assistant.</p>
+ <p>Scanne einen Sortlist-Code mit dem Scanner der App oder gib die Kistennummer ein. Die Etiketten enthalten keine Inventardaten.</p>
+ <button class="outline wide" data-action="reset">${I('rotate-ccw',17)}Beispieldaten wiederherstellen</button></div>`)
+}
+async function canvasFile(file,size){
+ const url=URL.createObjectURL(file);
+ try{
+  const image=new Image();image.src=url;await image.decode();
+  const scale=Math.min(1,size/Math.max(image.width,image.height));
+  const c=document.createElement('canvas');c.width=Math.round(image.width*scale);c.height=Math.round(image.height*scale);
+  c.getContext('2d').drawImage(image,0,0,c.width,c.height);return c;
+ } finally{URL.revokeObjectURL(url)}
+}
+let library;
+function scannerLib(){
+ if(!library)library=new Promise((res,rej)=>{
+  let tag=document.createElement('script');tag.src='./lib/jsQR.js';tag.onload=()=>res(window.jsQR);tag.onerror=()=>{library=null;rej(new Error('Laden fehlgeschlagen'))};document.head.append(tag);
+ });
+ return library
+}
+function scan(){
+ modal('Kiste scannen',`<div class="camera"><video playsinline muted></video><div id="cammsg">${I('scan-qr-code',59)}<button class="primary" data-action="startcam">${I('camera',19)}Kamera starten</button></div></div>
+ <label class="outline wide upload">${I('image',19)}QR-Code aus Foto lesen<input type="file" accept="image/*" class="hide" id="loadqr"></label>
+ <div class="separator">oder</div>
+ <form id="manual"><label>Kistennummer</label><div class="inline"><input name="number" aria-label="Kistennummer" placeholder="z. B. K02" maxlength="10" autocapitalize="characters" required><button class="primary" type="submit">Öffnen</button></div></form>`);
+ const video=D.querySelector('video');
+ let stream,timeout,cancelled=false;
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const stop=()=>{stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;clearTimeout(timeout)};
+ stopCam=()=>{cancelled=true;stop();stopCam=null};
+ function openCode(payload,manual=false){
+  if(!manual&&!/^sortlist:v1:K[0-9]+$/i.test(payload.trim())){fail('Das ist kein Sortlist-Code. Scanne ein Kistenetikett oder gib die Nummer ein.');return false}
+  const m=/^(?:sortlist:v1:)?K?0*(\d{1,5})$/i.exec(payload.trim());
+  const k=m?id(Number(m[1])):null;
+  if(!k||!box(k)){fail('Keine passende Kiste gefunden. Prüfe den Code oder gib die Nummer ein.');return false}
+  detail(k);return true;
+ }
+ $('#manual').onsubmit=e=>{e.preventDefault();openCode(e.target.elements.number.value,true)};
+ $('#loadqr').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{
+   const [decode,c]=await Promise.all([scannerLib(),canvasFile(file,1900)]);if(cancelled)return;
+   const pix=c.getContext('2d').getImageData(0,0,c.width,c.height);const result=decode(pix.data,c.width,c.height);
+   if(result)openCode(result.data);else fail('Kein QR-Code erkannt. Wähle ein schärferes Foto mit einem einzelnen Code.');
+  }catch{if(!cancelled)fail('Foto nicht lesbar. Bitte gib die Nummer ein.')}
+ };
+ const msg=$('#cammsg');
+ D.querySelector('[data-action=startcam]').onclick=async()=>{
+  msg.innerHTML='Kamera wird gestartet …';
+  try {
+   if(!navigator.mediaDevices?.getUserMedia)throw Error();
+   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+   if(cancelled){stop();return}
+   video.srcObject=stream;await video.play();const decode=await scannerLib();if(cancelled)return;
+   msg.innerHTML='';msg.classList.add('running');
+   const tick=()=>{
+    if(cancelled)return;
+    if(video.readyState>=2&&video.videoWidth){
+     const n=Math.min(video.videoWidth,video.videoHeight);canvas.width=canvas.height=Math.min(n,750);
+     ctx.drawImage(video,(video.videoWidth-n)/2,(video.videoHeight-n)/2,n,n,0,0,canvas.width,canvas.height);
+     const result=decode(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,{inversionAttempts:'dontInvert'});
+     if(result&&openCode(result.data))return;
+    }
+    timeout=setTimeout(tick,180);
+   };tick();
+  }catch{stop();if(!cancelled){msg.classList.remove('running');msg.innerHTML='Kamera nicht verfügbar. Öffne ein Foto oder gib die Kistennummer ein.'}}
+ };
+}
+function toPage(k){close();resetFilter();page=k;render();window.scrollTo(0,0)}
+document.addEventListener('click',async e=>{
+ const btn=e.target.closest('[data-action]');if(!btn)return;
+ const {action,id:k,key:ix}=btn.dataset;
+ const b=box(k),a=b?.items.find(i=>i.id===Number(ix));
+ switch(action){
+  case 'page':toPage(k);break;
+  case 'mode':mode=k;render();break;
+  case 'box':detail(k);break;
+  case 'qr':showCode(k);break;
+  case 'filter':filter();break;
+  case 'clear':resetFilter();close();render();break;
+  case 'byplace':toPage('boxes');where=Number(k);render();break;
+  case 'about':about();break;
+  case 'close':close();break;
+  case 'back':if(back)back();else close();break;
+  case 'newbox':boxForm();break;
+  case 'editbox':boxForm(k);break;
+  case 'newitem':itemForm(k);break;
+  case 'item':itemForm(k,Number(ix));break;
+  case 'newplace':placeForm();break;
+  case 'place':placeForm(Number(k));break;
+  case 'inc':case 'dec':
+   a.n=Math.min(99999,Math.max(0,a.n+(action==='inc'?1:-1)));save();if(active)detail(k,true);break;
+  case 'delitem':
+   confirmDialog('Gegenstand löschen?',a.name+' aus '+k+' entfernen?','Löschen',()=>{b.items=b.items.filter(v=>v!==a);save('Gegenstand entfernt');if(active)detail(k);else close()},()=>itemForm(k,a.id));break;
+  case 'delbox':
+   if(b.items.length)return;
+   confirmDialog(k+' löschen?','Der QR-Code für '+k+' verliert damit seine Funktion.','Löschen',()=>{db.boxes=db.boxes.filter(v=>v!==b);selection.delete(k);close();save('Kiste gelöscht')},()=>boxForm(k));break;
+  case 'delplace':
+   if(db.boxes.some(v=>v.loc===Number(k))||db.places.length<2)return;
+   confirmDialog('Ort löschen?','Dieser leere Lagerort wird entfernt.','Löschen',()=>{db.places=db.places.filter(p=>p.id!==Number(k));close();save('Ort gelöscht')},()=>placeForm(Number(k)));break;
+  case 'reset':confirmDialog('Entwurf zurücksetzen?','Deine Änderungen und Fotos in diesem Browser werden gelöscht. Die zehn Beispielkisten erscheinen wieder.','Zurücksetzen',()=>{db=fresh();selection=new Set(db.boxes.map(b=>b.id));toPage('boxes');save('Zurückgesetzt')},about);break;
+  case 'scan':scan();break;
+  case 'selectall':selection=new Set(selection.size===db.boxes.length?[]:db.boxes.map(b=>b.id));render();break;
+  case 'pdf':{
+   const codes=k?[k]:db.boxes.filter(b=>selection.has(b.id)).map(b=>b.id);
+   if(!codes.length)return;
+   try{
+    const blob=buildLabels(codes);
+    const link=document.createElement('a');const url=URL.createObjectURL(blob);
+    link.href=url;link.download='Sortlist-3490-'+(k||'Kisten')+'.pdf';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),90000);
+   }catch{fail('PDF konnte nicht erstellt werden.')}
+   break;
+  }
+ }
+});
+document.addEventListener('change',e=>{
+ const k=e.target.dataset.label;if(!k)return;
+ if(e.target.checked)selection.add(k);else selection.delete(k);
+ $('#num').textContent=selection.size+' ausgewählt';
+ $('[data-action=selectall]').textContent=selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen';
+ $('#main [data-action=pdf]').disabled=!selection.size;
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){term=e.target.value;results()}});
+document.addEventListener('submit',e=>{
+ if(e.target.id!=='filters')return;e.preventDefault();
+ const f=new FormData(e.target);where=Number(f.get('loc'));kind=f.get('kind');sort=f.get('sort');close();render();
+});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!D.open&&!e.ctrlKey&&!e.metaKey&&$('#q')&&document.activeElement!==$('#q')){e.preventDefault();$('#q').focus()}});
+D.addEventListener('cancel',e=>{e.preventDefault();close()});
+D.addEventListener('click',e=>{if(e.target!==D)return;const r=D.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)close()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stopCam&&D.querySelector('video')?.srcObject)close()});
+window.addEventListener('pagehide',()=>{if(stopCam)close()});
+render()
+

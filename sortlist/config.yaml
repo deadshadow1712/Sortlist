@@ -1,0 +1,16 @@
+name: Sortlist
+slug: sortlist
+version: "0.1.0"
+description: Kisten und Gegenstände mit QR-Codes finden und Stückzahlen verwalten. Prototyp mit lokalem Browserspeicher.
+url: https://github.com/deadshadow1712/Sortlist
+arch:
+  - amd64
+  - aarch64
+stage: experimental
+startup: application
+boot: manual
+ingress: true
+ingress_port: 8099
+panel_title: Sortlist
+panel_icon: mdi:package-variant-closed
+panel_admin: true
