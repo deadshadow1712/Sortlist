@@ -1,0 +1,41 @@
+name: Änderungen zum Test vorlegen
+
+on:
+  push:
+    branches-ignore: [main, test, ha-test]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: test-pr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Bei der ersten Änderung einen Entwurf nach test öffnen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          existing=$(gh pr list --base test --head "$BRANCH" --state open --json number --jq 'length')
+          if [[ "$existing" != 0 ]]; then
+            echo "Der Pull Request nach test ist bereits offen."
+            exit 0
+          fi
+          changes=$(gh api "repos/$GH_REPO/compare/test...$GITHUB_SHA" --jq '.files | length')
+          if [[ "$changes" == 0 ]]; then
+            echo "Noch keine Änderungen gegenüber test."
+            exit 0
+          fi
+          gh pr create --draft --base test --head "$BRANCH" \
+            --title "Test: $BRANCH" \
+            --body "Bitte die Änderungen prüfen. Nach dem Merge in test wird Sortlist Test aktualisiert. Für main ist eine separate Freigabe nötig."
