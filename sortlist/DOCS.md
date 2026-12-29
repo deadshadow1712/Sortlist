@@ -9,6 +9,22 @@
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten für den PDF-Druck aus.
 
+## Gegenstände finden
+
+Unter **Inhalte** (am Computer **Gegenstände**) siehst du alle Einträge. Tippe auf den Stern in der Liste oder in einer Kiste. Favoriten stehen in beiden Ansichten oben. Der Stern über der Liste blendet die übrigen Gegenstände aus. Diese Favoriten gelten für alle Geräte mit demselben Inventar.
+
+Beim Anlegen oder Bearbeiten kannst du unter **Kategorie** einen Vorschlag wählen oder einen eigenen Namen eingeben. Die Liste bietet alle verwendeten Kategorien sowie **Ohne Kategorie** an. Wähle **Kategorie**, um wieder alles zu sehen.
+
+Suche in den Kisten oder Gegenständen nach mehreren Begriffen in beliebiger Reihenfolge. Zum Beispiel findet „Netzwerkkabel blau“ auch ein LAN-Kabel mit der Notiz „blau“. Die Suche läuft lokal und kennt einige Synonyme, darunter Schraubendreher und Schraubenzieher.
+
+### Kabelfinder
+
+1. Öffne beim Gegenstand **Anschlüsse und Kabellänge**. Trage beispielsweise USB-C, HDMI und 2,5 Meter ein. Auch eigene Anschlussnamen sind möglich.
+2. Tippe unter **Inhalte** auf **Kabelfinder** und wähle einen oder beide Anschlüsse. Die Reihenfolge spielt keine Rolle. Du kannst auch nur die Mindestlänge eingeben.
+3. Tippe auf **Kabel finden**. Bei einer Mindestlänge von 2 Metern erscheint das 2,5 Meter lange Kabel auch dann, wenn du HDMI zuerst gewählt hast. Über das × am Filter entfernst du nur den Kabelfilter.
+
+Der Kabelfinder nutzt die eingetragenen Anschlüsse und Längen. Bei einer Mindestlänge bleiben Kabel ohne Längenangabe ausgeblendet. Alte Notizen bleiben erhalten und über die Textsuche auffindbar.
+
 ## Kistennummern
 
 Sortlist nimmt die Anfangsbuchstaben des ersten und letzten Wortes im Lagerort. „Dominik Keller“ ergibt **DK01**, **DK02** und so weiter. Bei „Keller“ reicht **K**. Ist das Kürzel vergeben, ergänzt Sortlist einen Buchstaben, etwa **DKA**. Unter **Lagerorte** siehst du die Kürzel.
@@ -51,6 +67,6 @@ Bei unterbrochener Verbindung kann eine Bestätigung fehlen, obwohl die Änderun
 
 Die App speichert Orte, Kisten, Gegenstände und Fotos in `/data/sortlist/inventory.sqlite3`. Sichere die App samt Daten über Home Assistant. Die separate Browser-Vorschau behält ihren eigenen Stand. Sortlist übernimmt daraus keine Beispieldaten oder lokalen Änderungen.
 
-Beim ersten Start mit Lagerortkürzeln erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
+Beim ersten Start mit 0.5.0 erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
 
 Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport.

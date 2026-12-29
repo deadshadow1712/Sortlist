@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.5.0
+
+- Markiere Gegenstände mit dem Stern. Sie stehen auf allen Geräten oben in der Liste und in ihrer Kiste.
+- Wähle eine Kategorie oder gib eine eigene ein. Unter „Inhalte“ kannst du die Liste danach filtern.
+- Die Suche kombiniert mehrere Wörter und findet etwa LAN-Kabel und Netzwerkkabel unter beiden Bezeichnungen.
+- Hinterlege bei Bedarf Anschlüsse und Länge. Der Kabelfinder filtert unabhängig von der Reihenfolge der Anschlüsse und nach Mindestlänge.
+- Sichere Sortlist samt Daten vor dem Update. Beim ersten Start ergänzt die App die neuen Felder. Kistennummern, QR-Codes, Stückzahlen und Fotos bleiben erhalten.
+
 ## 0.4.0
 
 - Kistennummern richten sich nach dem Lagerort, etwa DK01 für „Dominik Keller“. Beim Verschieben zeigt Sortlist die neue Nummer vor dem Speichern an. Gedruckte QR-Codes bleiben gültig. Bitte vor dem Update die App und ihre Daten sichern.

@@ -18,6 +18,8 @@ from sortlist.server import create_app
 
 SUPERVISOR = ("172.30.32.2", 4800)
 ITEM = {"box": "K01", "name": "HDMI-Kabel", "n": 3, "note": "2 m"}
+EMPTY_DETAILS = {"favorite": False, "category": "", "connector_a": "", "connector_b": "", "length_cm": None}
+CABLE = {"favorite": True, "category": "Kabel", "connector_a": "USB-C", "connector_b": "HDMI", "length_cm": 200}
 
 
 def find(records, key):
@@ -189,6 +191,60 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(self.read(), after)
         self.assertEqual(item_in(after, "K01", key)["n"], 2)
 
+    def test_details_survive_restart_legacy_move_and_explicit_edits(self):
+        key, state = self.write("POST", "items", {**ITEM, **CABLE, "img": jpeg()})
+        original = item_in(state, "K01", key)
+        self.assertIs(original["favorite"], True)
+        self.assertEqual({name: original[name] for name in CABLE}, CABLE)
+        with TestClient(create_app(self.path), client=SUPERVISOR) as reopened:
+            self.assertEqual(self.read(reopened), state)
+        path = f"items/{key}"
+        legacy = {**ITEM, "box": "K02", "n": 0}
+        _, state = self.write("PUT", path, legacy, original)
+        moved = item_in(state, "K02", key)
+        self.assertEqual(moved, {**original, "n": 0, "rev": original["rev"] + 1})
+        _, state = self.write("PUT", path, {**legacy, "category": "  Zubehör ", "length_cm": None}, moved)
+        edited = item_in(state, "K02", key)
+        self.assertEqual(edited, {**moved, "category": "Zubehör", "length_cm": None, "rev": moved["rev"] + 1})
+        _, state = self.write("PUT", path, {**legacy, **EMPTY_DETAILS}, edited)
+        cleared = item_in(state, "K02", key)
+        self.assertEqual({name: cleared[name] for name in CABLE}, EMPTY_DETAILS)
+        _, state = self.write("PUT", path, {**legacy, **CABLE}, cleared)
+        self.assertEqual(item_in(state, "K02", key), {**moved, "rev": cleared["rev"] + 1})
+
+    def test_favorite_is_shared_and_checks_revision_without_replacing_item(self):
+        key, before = self.write("POST", "items", {**ITEM, **CABLE, "favorite": False, "img": jpeg()})
+        path = f"items/{key}/favorite"
+        original = item_in(before, "K01", key)
+        self.assertIs(original["favorite"], False)
+        self.write("PUT", path, {"favorite": True}, status=428)
+        returned, state = self.write("PUT", path, {"favorite": True}, original)
+        self.assertEqual(returned, key)
+        self.assertEqual(state["version"], before["version"] + 1)
+        starred = item_in(state, "K01", key)
+        self.assertEqual(starred, {**original, "rev": original["rev"] + 1, "favorite": True})
+        self.write("PUT", path, {"favorite": False}, original, status=412)
+        self.write("PUT", f"items/{key}", ITEM, original, status=412)
+        with TestClient(create_app(self.path), client=SUPERVISOR) as second:
+            self.assertEqual(self.read(second), state)
+        _, state = self.write("PUT", path, {"favorite": False}, starred)
+        self.assertIs(item_in(state, "K01", key)["favorite"], False)
+
+    def test_invalid_item_details_and_favorites_do_not_modify_the_database(self):
+        key, state = self.write("POST", "items", ITEM)
+        item = item_in(state, "K01", key)
+        for field, value in [("category", "a" * 46), ("connector_a", "b" * 41), ("connector_b", "c" * 41),
+                             ("favorite", "true"), ("favorite", 1), ("category", None),
+                             ("length_cm", 0), ("length_cm", 1000000), ("length_cm", 1.5),
+                             ("length_cm", True), ("length_cm", "200")]:
+            with self.subTest(field=field, value=value):
+                self.write("POST", "items", {**ITEM, field: value}, status=422)
+                self.write("PUT", f"items/{key}", {**ITEM, field: value}, item, status=422)
+        for body in ({}, {"favorite": 1}, {"favorite": "true"}, {"favorite": True, "n": 0}):
+            self.write("PUT", f"items/{key}/favorite", body, item, status=422)
+        self.write("PUT", "items/123/favorite", {"favorite": True}, item, status=404)
+        self.assertEqual(self.read(), state)
+
     def test_invalid_or_impossible_quantities_leave_inventory_intact(self):
         initial = self.read()
         for n in (-1, 100000, 1.5):
@@ -259,7 +315,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(client.get(box["img"]).content, box_photo)
             item = item_in(migrated, "K01", 7)
             self.assertEqual(item, {"id": 7, "name": "HDMI-Kabel", "n": 3, "note": "2 m",
-                                    "rev": 4, "img": -1, "thumb": -1})
+                                    "rev": 4, "img": -1, "thumb": -1, **EMPTY_DETAILS})
             saved = client.put("/api/items/7", json={**ITEM, "img": jpeg()}, headers=match(item))
             self.assertEqual(saved.status_code, 200, saved.text)
         with TestClient(create_app(path), client=SUPERVISOR) as reopened:
@@ -286,6 +342,39 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(find(state["boxes"], "K04")["code"], "K04")
             self.assertEqual(find(state["boxes"], "K08")["code"], "DK02")
             self.assertEqual(find(state["places"], 2)["next_code"], "DK03")
+        with TestClient(create_app(path), client=SUPERVISOR) as reopened:
+            self.assertEqual(self.read(reopened), state)
+
+    def test_upgrade_from_040_preserves_item_photo_number_and_revision(self):
+        path = self.path.with_name("v3.sqlite")
+        baseline = Path(__file__).resolve().parents[1] / "sortlist" / "schema.sql"
+        photo = base64.b64decode(jpeg().split(",")[1])
+        with closing(sqlite3.connect(path)) as conn:
+            conn.executescript(baseline.read_text(encoding="utf-8"))
+            conn.executescript("""
+                CREATE TABLE item_photos (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    item_id INTEGER UNIQUE NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                    photo BLOB NOT NULL, thumb BLOB NOT NULL);
+                CREATE TABLE number_series (prefix TEXT PRIMARY KEY, last INTEGER NOT NULL);
+                INSERT INTO number_series VALUES ('DK', 15);
+                ALTER TABLE places ADD COLUMN prefix TEXT REFERENCES number_series(prefix);
+                UPDATE places SET name='Dominik Keller', name_key='dominik keller', prefix='DK';
+                ALTER TABLE boxes ADD COLUMN code TEXT;
+                UPDATE boxes SET code=printf('DK%02d',id);
+                INSERT INTO items VALUES (7, 1, 'HDMI-Kabel', NULL, '2 m', 4);
+                PRAGMA user_version=3;
+            """)
+            conn.execute("INSERT INTO item_photos(item_id,photo,thumb) VALUES (7,?,?)", (photo, photo))
+            conn.commit()
+        with TestClient(create_app(path), client=SUPERVISOR) as client:
+            state = self.read(client)
+            self.assertEqual(find(state["boxes"], "K01")["code"], "DK01")
+            self.assertEqual(find(state["places"], 1)["next_code"], "DK16")
+            item = item_in(state, "K01", 7)
+            self.assertEqual({field: item[field] for field in EMPTY_DETAILS}, EMPTY_DETAILS)
+            self.assertEqual((item["rev"], item["n"], item["note"]), (4, None, "2 m"))
+            for field in ("img", "thumb"):
+                self.assertEqual(client.get(item[field]).content, photo)
         with TestClient(create_app(path), client=SUPERVISOR) as reopened:
             self.assertEqual(self.read(reopened), state)
 
