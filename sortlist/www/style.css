@@ -330,7 +330,11 @@ body[aria-busy=true] #sheet form .primary,body[aria-busy=true] #confirm{cursor:p
 .label-controls,.label-map{min-width:0}
 .label-format-line,.label-offset,.label-map-heading,.label-selection{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .label-controls label,.label-map-heading b,.label-selection b{font-size:15px;font-weight:640;letter-spacing:-.25px}
-.label-controls .select{margin:8px 0}
+.label-choice{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:8px;margin:8px 0}
+.label-choice .select{margin:0}
+#label-favorite{padding:0;border-radius:10px;color:var(--sub)}
+#label-favorite[aria-pressed=true]{color:#a66100;background:#fff8e6;border-color:#efca79}
+#label-favorite[aria-pressed=true] svg{fill:#ffc648}
 .label-controls select{font-size:15px;cursor:pointer;padding-right:37px;text-overflow:ellipsis}
 .label-controls .select svg{pointer-events:none}
 #label-measures,.label-map-heading span,.label-tip,#label-start,#label-reuse{font-size:13px;color:var(--sub);line-height:1.5}
