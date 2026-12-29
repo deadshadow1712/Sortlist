@@ -23,6 +23,7 @@ SUPERVISOR = "172.30.32.2"
 MAX_BODY = 1024 * 1024
 MAX_ID = 2**53 - 1
 JPEG_PREFIX = "data:image/jpeg;base64,"
+ITEM_DETAILS = ("favorite", "category", "connector_a", "connector_b", "length_cm")
 
 
 class Form(BaseModel):
@@ -47,6 +48,15 @@ class Item(PhotoForm):
     name: str = Field(min_length=1, max_length=100)
     n: Annotated[int, Field(ge=0, le=99999)] | None
     note: str = Field(default="", max_length=200)
+    favorite: bool = False
+    category: str = Field(default="", max_length=45)
+    connector_a: str = Field(default="", max_length=40)
+    connector_b: str = Field(default="", max_length=40)
+    length_cm: Annotated[int, Field(ge=1, le=999999)] | None = None
+
+
+class Favorite(Form):
+    favorite: bool
 
 
 class Adjustment(Form):
@@ -125,7 +135,7 @@ def place_key(conn, name, exclude_id=None):
 
 def create_app(db_path: Path, *, ingress: bool = True):
     db.initialize(db_path)
-    app = FastAPI(title="Sortlist", version="0.4.0", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.5.0", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False)
 
     @app.middleware("http")
@@ -268,8 +278,12 @@ def create_app(db_path: Path, *, ingress: bool = True):
         photo, thumb = photo_bytes(item.img, thumbnail=True)
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "boxes", key)
-            cursor = conn.execute("INSERT INTO items(box_id,name,quantity,note) VALUES (?,?,?,?)",
-                                  (key, item.name, item.n, item.note))
+            cursor = conn.execute(
+                "INSERT INTO items(box_id, name, quantity, note, favorite, category, "
+                "connector_a, connector_b, length_cm) VALUES (?,?,?,?,?,?,?,?,?)",
+                (key, item.name, item.n, item.note, item.favorite, item.category,
+                 item.connector_a, item.connector_b, item.length_cm),
+            )
             if photo is not None:
                 save_item_photo(conn, cursor.lastrowid, photo, thumb)
             return db.result(conn, cursor.lastrowid)
@@ -281,10 +295,22 @@ def create_app(db_path: Path, *, ingress: bool = True):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
             ensure_record(conn, "boxes", key)
-            conn.execute("UPDATE items SET box_id=?, name=?, quantity=?, note=?, rev=rev+1 WHERE id=?",
-                         (key, item.name, item.n, item.note, item_id))
+            # Older clients omit these fields. An explicit null clears the length.
+            fields = [name for name in ITEM_DETAILS if name in item.model_fields_set]
+            extra = "".join(f", {name}=?" for name in fields)
+            conn.execute(
+                f"UPDATE items SET box_id=?, name=?, quantity=?, note=?, rev=rev+1{extra} WHERE id=?",
+                (key, item.name, item.n, item.note, *(getattr(item, name) for name in fields), item_id),
+            )
             if item.img is not None:
                 save_item_photo(conn, item_id, photo, thumb)
+            return db.result(conn, item_id)
+
+    @app.put("/api/items/{item_id}/favorite")
+    def set_favorite(item_id: int, change: Favorite, revision: Revision):
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "items", item_id, revision)
+            conn.execute("UPDATE items SET favorite=?, rev=rev+1 WHERE id=?", (change.favorite, item_id))
             return db.result(conn, item_id)
 
     @app.delete("/api/items/{item_id}")
