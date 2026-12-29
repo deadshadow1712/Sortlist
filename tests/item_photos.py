@@ -24,6 +24,25 @@ def picture(size, color):
     return {"name": "Kabel.png", "mimeType": "image/png", "buffer": buffer.getvalue()}
 
 
+def cancel_picker(page, selector):
+    """Make Chromium cancel the actual chooser, without selecting a file."""
+    label = page.locator("#sheet " + selector)
+    session = page.context.new_cdp_session(page)
+    try:
+        session.send("Page.setInterceptFileChooserDialog", {"enabled": True, "cancel": True})
+        page.evaluate("""() => {
+            window.fileCancelled = false;
+            document.addEventListener('cancel', event => {
+                window.fileCancelled = event.isTrusted && event.target.type === 'file';
+            }, {capture: true, once: true});
+        }""")
+        label.click()
+        page.wait_for_function("window.fileCancelled")
+    finally:
+        session.detach()
+    expect(page.locator("#sheet")).to_be_visible(timeout=1000)
+
+
 def check_viewer(page, *, landscape):
     viewer = page.locator("#viewer")
     expect(viewer).to_be_visible()
@@ -69,6 +88,8 @@ class ItemPhotos(unittest.TestCase):
         form = phone.locator("#itemform")
         form.locator('[name="name"]').fill("USB-C-Kabel")
         form.locator('[name="qty"]').fill("5")
+        cancel_picker(phone, ".take-photo")
+        expect(form.locator('[name="qty"]')).to_have_value("5")
         gallery = form.locator('input[type="file"][accept="image/*"]:not([capture])')
         gallery.set_input_files({"name": "kaputt.jpg", "mimeType": "image/jpeg", "buffer": b"invalid"})
         error = form.locator(".photoform [role=alert]")
@@ -79,6 +100,7 @@ class ItemPhotos(unittest.TestCase):
             form.get_by_text("Galerie", exact=True).tap()
         picker.value.set_files(picture((1800, 1200), "blue"))
         expect(error).to_be_empty()
+        cancel_picker(phone, ".pick-photo")
         zoom = form.get_by_role("button", name="Foto vergrößern")
         zoom.tap()
         check_viewer(phone, landscape=True)
@@ -118,6 +140,11 @@ class ItemPhotos(unittest.TestCase):
         check_viewer(desktop, landscape=False)
         listed.locator(".rowbody").click()
         edit = desktop.locator("#itemform")
+        expect(edit.locator(".take-photo")).to_be_hidden()
+        edit.locator('[name="note"]').fill("2 m, schwarz")
+        cancel_picker(desktop, ".pick-photo")
+        expect(edit.locator('[name="note"]')).to_have_value("2 m, schwarz")
+        expect(edit.locator(".photoform img")).to_be_visible()
         edit.locator('button[aria-label="Foto entfernen"]').click()
         edit.locator("button[type=submit]").click()
         expect(edit).not_to_be_visible()
@@ -126,4 +153,21 @@ class ItemPhotos(unittest.TestCase):
         expect(row).to_contain_text("USB-C-Kabel")
         expect(row.locator(".step button").nth(1)).to_have_text("4")
         expect(row.locator('[data-action="preview"]')).to_have_count(0)
+        expect(row).to_contain_text("2 m, schwarz")
+
+        phone.locator('#sheet [data-action="editbox"]').tap()
+        box_name = phone.locator("#boxform input[name=name]")
+        box_name.fill("Kabel")
+        cancel_picker(phone, ".pick-photo")
+        expect(box_name).to_have_value("Kabel")
+        phone.keyboard.press("Escape")
+        expect(phone.locator("#sheet")).not_to_be_visible()
+
+        desktop.locator('#head [data-action="scan"]').click()
+        number = desktop.locator("#manual input[name=number]")
+        number.fill("K01")
+        cancel_picker(desktop, ".upload")
+        expect(number).to_have_value("K01")
+        desktop.keyboard.press("Escape")
+        expect(desktop.locator("#sheet")).not_to_be_visible()
         self.assertEqual(errors, [])
