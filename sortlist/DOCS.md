@@ -2,6 +2,14 @@
 
 **Woran erkenne ich die Test-App?** In **Sortlist Test** siehst du oben einen orangefarbenen Streifen mit der Versionsnummer. Die Test-App hat ein eigenes Inventar. Änderungen an Kisten, Stückzahlen und Fotos bleiben dort auch nach einem Update getrennt vom Bestand in **Sortlist**.
 
+Die Zahl in Klammern bezeichnet das Testpaket. Mehrere Testpakete können zur selben geplanten Version gehören. Für einen reinen Fehlerfix nach einer Veröffentlichung erhöhen wir die dritte Zahl, zum Beispiel von 0.4.0 auf 0.4.1.
+
+## Anmeldung und Zugriff
+
+Öffne Sortlist in Home Assistant. [Ingress](https://contributors.home-assistant.io/apps/guides/ingress/) prüft deine Anmeldung. Das Panel ist für Administratoren konfiguriert. Du brauchst kein weiteres Passwort. Alle mit Zugriff teilen sich denselben Bestand. Ein QR-Etikett allein gewährt keinen Zugriff.
+
+Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formulare. Ungespeicherte Eingaben gehen dabei verloren. Prüfe deine Anmeldung, öffne Sortlist erneut über Home Assistant und kontrolliere vor einer erneuten Änderung den Bestand. Bei einer reinen Verbindungsstörung bleibt die letzte Ansicht sichtbar.
+
 ## Erste Schritte
 
 1. Öffne eine der zehn leeren Kisten im Keller, etwa K02. Gib ihr unter **Bearbeiten** einen Namen und bei Bedarf ein Foto.

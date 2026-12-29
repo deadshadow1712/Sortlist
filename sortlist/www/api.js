@@ -15,6 +15,10 @@ async function request(path, method, headers, body) {
       credentials: 'same-origin', redirect: 'error'
     });
     if (response.status === 304) return null;
+    // An ingress denial may be an empty response or an HTML error page.
+    if (response.status === 401 || response.status === 403) {
+      throw new ApiError(response.status, 'Kein Zugriff. Prüfe deine Anmeldung und öffne Sortlist erneut über Home Assistant.');
+    }
     const json = response.headers.get('content-type')?.includes('application/json');
     const data = json ? await response.json() : null;
     if (!response.ok || !json) {
