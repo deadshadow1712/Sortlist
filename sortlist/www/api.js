@@ -25,6 +25,10 @@ async function request(path, method, headers, body) {
       const problem = typeof data?.detail === 'string' ? data.detail : 'Sortlist ist nicht erreichbar. Bitte öffne die App erneut.';
       throw new ApiError(response.status, problem);
     }
+    if (method === 'GET' && path === 'trash') {
+      if (!Array.isArray(data?.entries) || !Number.isFinite(data.server_time)) throw new Error('Ungültige Antwort');
+      return data;
+    }
     const inventory = method === 'GET' ? data : data?.inventory;
     if (!Array.isArray(inventory?.boxes) || !Array.isArray(inventory?.places)
         || !Number.isInteger(inventory.version)) throw new Error('Ungültige Antwort');
@@ -36,6 +40,10 @@ async function request(path, method, headers, body) {
 
 export function readInventory(version) {
   return request('inventory', 'GET', version == null ? {} : {'If-None-Match': '"' + version + '"'});
+}
+
+export function readTrash() {
+  return request('trash', 'GET', {});
 }
 
 export function writeInventory(method, path, body, rev) {

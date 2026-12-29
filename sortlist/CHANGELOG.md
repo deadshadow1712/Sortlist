@@ -2,6 +2,8 @@
 
 ## 0.5.0
 
+- Beim Anlegen zeigt Sortlist vorhandene Gegenstände mit gleicher Bezeichnung oder einem bekannten Synonym. Du entscheidest, ob du eine Stückzahl erhöhst oder einen eigenen Eintrag anlegst.
+- Hol dir den zuletzt gelöschten Eintrag mit **Rückgängig** zehn Sekunden lang direkt zurück. Den gemeinsamen **Papierkorb** findest du oben neben dem Zahnrad. Nach 30 Tagen entfernt Sortlist die gelöschten Einträge samt Fotos endgültig aus der App.
 - Bei verweigertem Zugriff blendet Sortlist den Bestand aus und stoppt ausstehende Änderungen. Die Oberfläche beschränkt das Laden von Skripten und Fotos sowie das Einbetten auf die vorgesehenen Quellen.
 - Beim Markieren von Text bleibt das Formular offen, auch wenn du die Maustaste außerhalb des Fensters loslässt. Ein Klick auf den Hintergrund schließt es weiterhin.
 - Markiere Gegenstände mit dem Stern. Sie stehen auf allen Geräten oben in der Liste und in ihrer Kiste.
