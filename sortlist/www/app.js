@@ -8,6 +8,7 @@ const E=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const I=(k,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.package}</svg>`;
 const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
 const D=$('#sheet');
+const viewer=$('#viewer');
 const id=n=>'K'+String(n).padStart(2,'0');
 let db=null, selection=new Set();
 let page='boxes',mode='grid',term='',where=0,kind='all',sort='number';
@@ -42,7 +43,7 @@ function applyInventory(next){
 }
 function canRefresh(){
  // Never replace a form, a confirmation or a live camera while the user is busy.
- return !pending&&!document.hidden&&(!D.open||D.querySelector('.inside'));
+ return !pending&&!document.hidden&&!viewer.open&&(!D.open||D.querySelector('.inside'));
 }
 async function refresh(){
  if(syncing||!canRefresh())return;
@@ -198,8 +199,11 @@ function results(){
 }
 function row(b,a,all=false){
  const extra=all?[b.id,title(b),loc(b)].join(' · '):a.note;
- return `<div class="row"><button data-action="item" data-id="${b.id}" data-key="${a.id}" class="rowbody">
- ${all?visual(b,'mini'):`<span class="itemicon">${I(['usb','cable','cable','plug','wrench','cpu'][Number(b.img)]||'package',21)}</span>`}
+ const hasPhoto=typeof a.img==='string';
+ const preview=hasPhoto?`<button type="button" class="thumbnail" data-action="preview" data-id="${b.id}" data-key="${a.id}" aria-label="Foto von ${E(a.name)} vergrößern"><img loading="lazy" decoding="async" src="${E(a.thumb)}" alt=""></button>`:'';
+ const fallback=all?visual(b,'mini'):`<span class="itemicon">${I(['usb','cable','cable','plug','wrench','cpu'][Number(b.img)]||'package',21)}</span>`;
+ return `<div class="row">${preview}<button data-action="item" data-id="${b.id}" data-key="${a.id}" class="rowbody">
+ ${hasPhoto?'':fallback}
  <div><b>${E(a.name)}</b>${extra?`<small>${E(extra)}</small>`:''}</div></button>
  ${a.n==null?`<button class="uncounted" data-action="item" data-id="${b.id}" data-key="${a.id}" title="Menge optional">Ohne Menge</button>`:`<div class="step"><button aria-label="${E(a.name)} verringern" data-action="dec" data-id="${b.id}" data-key="${a.id}" ${a.n===0?'disabled':''}>${I('minus',16)}</button><button title="Menge eingeben" aria-label="${E(a.name)} ${a.n} Stück bearbeiten" data-action="item" data-id="${b.id}" data-key="${a.id}">${a.n}</button><button aria-label="${E(a.name)} erhöhen" data-action="inc" data-id="${b.id}" data-key="${a.id}" ${a.n>=99999?'disabled':''}>${I('plus',16)}</button></div>`}
  </div>`
@@ -248,36 +252,106 @@ function filter(){
  ${submit('Anwenden')}<button type="button" class="link" data-action="clear">Zurücksetzen</button></form>`)
 }
 
+// A separate native dialog keeps the form, scroll position and unsaved edits intact.
+viewer.querySelector('button').innerHTML=I('x',22);
+viewer.querySelector('button').onclick=()=>viewer.close();
+viewer.onclick=e=>{if(e.target===viewer)viewer.close()};
+viewer.onclose=()=>{
+ viewer.querySelector('img').removeAttribute('src');
+ refresh();
+};
+function showPhoto(src,name){
+ const image=viewer.querySelector('img'),status=viewer.querySelector('[role=status]');
+ $('#viewer-title').textContent=name||'Foto';
+ image.alt=name||'Foto';
+ image.hidden=true;
+ status.textContent='Foto wird geladen …';
+ status.hidden=false;
+ image.onload=()=>{status.hidden=true;image.hidden=false};
+ image.onerror=()=>{status.textContent='Foto nicht verfügbar. Bitte öffne den Eintrag erneut.'};
+ image.src=src;
+ viewer.showModal();
+}
+
+async function compressPhoto(file){
+ // Leave room for base64 encoding and form fields within the 1 MiB request limit.
+ const canvas=await canvasFile(file,1024);
+ for(const quality of [.84,.72,.56]){
+   const jpeg=canvas.toDataURL('image/jpeg',quality);
+   if(jpeg.startsWith('data:image/jpeg;base64,')&&jpeg.length<1000000)return jpeg;
+ }
+ throw new Error('Das Foto lässt sich nicht verkleinern.');
+}
+
+function photoEditor(form,original=-1){
+ const container=form.querySelector('.photoform');
+ const save=form.querySelector('button[type=submit]');
+ const preview=container.querySelector('.thumbnail');
+ const remove=container.querySelector('.remove-photo');
+ const inputs=container.querySelectorAll('input[type=file]');
+ const error=container.querySelector('[role=alert]');
+ let img=original;
+ function update(){
+   const empty=img===-1;
+   preview.hidden=remove.hidden=empty;
+   const photo=preview.querySelector('img');
+   if(empty)photo.removeAttribute('src');
+   else photo.src=img;
+   container.querySelector('.pick-label').textContent=empty?'Foto hinzufügen':'Foto ändern';
+   error.textContent='';
+ }
+ preview.onclick=()=>showPhoto(img,form.elements.namedItem('name').value.trim());
+ remove.onclick=()=>{img=-1;update()};
+ for(const input of inputs)input.onchange=async()=>{
+   const file=input.files[0];
+   if(!file)return;
+   input.value='';
+   save.disabled=remove.disabled=true;
+   inputs.forEach(el=>el.disabled=true);
+   container.setAttribute('aria-busy','true');
+   try{
+     img=await compressPhoto(file);
+     update();
+   }catch{
+     error.textContent='Dieses Foto lässt sich nicht lesen. Bitte wähle ein anderes Bild.';
+   }finally{
+     container.removeAttribute('aria-busy');
+     inputs.forEach(el=>el.disabled=false);
+     remove.disabled=false;
+     save.disabled=needsRead;
+   }
+ };
+ update();
+ return ()=>img===original?{}:{img};
+}
+
+function photoField(item=false){
+ return `<div class="photoform" role="group" aria-label="Foto (optional)">
+ <button type="button" class="thumbnail" hidden aria-label="Foto vergrößern"><img alt="">${I('expand',14)}</button>
+ ${item?`<label class="outline take-photo">${I('camera',18)}Kamera<input type="file" capture="environment" accept="image/*" class="hide"></label>`:''}
+ <label class="outline pick-photo">${I(item?'image':'camera',18)}<span class="pick-label">Foto hinzufügen</span>${item?'<span class="gallery-label">Galerie</span>':''}<input type="file" accept="image/*" class="hide"></label>
+ <button type="button" class="icon remove-photo" hidden title="Foto entfernen" aria-label="Foto entfernen">${I('trash-2',18)}</button>
+ <p role="alert"></p></div>`;
+}
 
 function boxForm(k){
  const orig=box(k),b=orig||{id:null,name:'',loc:where||db.places[0].id,img:-1};
- let img=b.img;
  modal(orig?k+' bearbeiten':'Neue Kiste',`<form id="boxform">
  ${field('name','Name',b.name,'z. B. Audiokabel','maxlength="55"')}
  <label>Lagerort${select('loc',byLoc(),b.loc)}</label>
- <div id="photos"></div>
+ ${photoField()}
  ${submit(orig?'Speichern':'Kiste anlegen')}
  ${orig&&!b.items.length?`<button type="button" class="link danger" data-action="delbox" data-id="${k}">Leere Kiste löschen</button>`:''}
  </form>`,orig?()=>detail(k):null);
  const form=$('#boxform');
- function photoUI(){
-  form.querySelector('#photos').innerHTML=`<div class="photoform">${visual({img},'mini')}<label class="outline">${I('camera',18)}${img===-1?'Foto hinzufügen':'Foto ändern'}<input type="file" accept="image/*" class="hide"></label>${img!==-1?`<button class="icon" title="Foto entfernen" aria-label="Foto entfernen" type="button">${I('trash-2',17)}</button>`:''}</div>`;
-  const del=form.querySelector('#photos button');if(del)del.onclick=()=>{img=-1;photoUI()};
-  form.querySelector('input[type=file]').onchange=async e=>{
-    let file=e.target.files[0];if(!file)return;
-    const saveBtn=form.querySelector('button[type=submit]');saveBtn.disabled=true;
-    try{img=(await canvasFile(file,680)).toDataURL('image/jpeg',.77);photoUI()}
-    catch{fail('Dieses Foto lässt sich nicht lesen. Bitte ein anderes wählen.')}
-    finally{saveBtn.disabled=false}
-  }
- }
- photoUI();
+ const photo=photoEditor(form,b.img);
  form.onsubmit=e=>{
-   e.preventDefault();const f=new FormData(form);
+   e.preventDefault();
+   if(form.querySelector('button[type=submit]').disabled)return;
+   const f=new FormData(form);
    const name=String(f.get('name')).trim();
    if(!name&&!orig)return fail('Bitte gib einen Namen ein.');
-   const data={name,loc:Number(f.get('loc'))};
-   if(img!==b.img)data.img=img;
+   const data={name,loc:Number(f.get('loc')),...photo()};
    write(orig?'PUT':'POST',orig?'boxes/'+k:'boxes',data,orig,savedId=>{
      if(!orig)selection.add(savedId);
      if(where&&where!==data.loc){where=0;render()}
@@ -293,13 +367,18 @@ function itemForm(k,itemId){
  <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.id+' · '+title(v)]),b.id)}</label>
  ${field('qty','Stückzahl (optional)',a?.n??'','Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
+ ${photoField(true)}
  ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
  </form>`,active?()=>detail(b.id):null);
- const form=$('#itemform');form.onsubmit=e=>{
-   e.preventDefault();const f=new FormData(form),target=box(f.get('target'));
+ const form=$('#itemform');
+ const photo=photoEditor(form,a?.img);
+ form.onsubmit=e=>{
+   e.preventDefault();
+   if(form.querySelector('button[type=submit]').disabled)return;
+   const f=new FormData(form),target=box(f.get('target'));
    const fields={name:String(f.get('name')).trim(),note:String(f.get('note')).trim(),n:f.get('qty')===''?null:Number(f.get('qty'))};
    if(!fields.name)return fail('Bitte gib eine Bezeichnung ein.');
-   const data={...fields,box:target.id};
+   const data={...fields,box:target.id,...photo()};
    write(a?'PUT':'POST',a?'items/'+a.id:'items',data,a,()=>{
      if(active||!a||target!==b)detail(target.id);
      else{close();toast('Gespeichert in '+target.id)}
@@ -417,6 +496,7 @@ document.addEventListener('click',async e=>{
   case 'editbox':boxForm(k);break;
   case 'newitem':itemForm(k);break;
   case 'item':itemForm(k,Number(ix));break;
+  case 'preview':if(a)showPhoto(a.img,a.name);break;
   case 'newplace':placeForm();break;
   case 'place':placeForm(Number(k));break;
   case 'inc':case 'dec':
@@ -470,7 +550,7 @@ document.addEventListener('submit',e=>{
  if(e.target.id!=='filters')return;e.preventDefault();
  const f=new FormData(e.target);where=Number(f.get('loc'));kind=f.get('kind');sort=f.get('sort');close();render();
 });
-document.addEventListener('keydown',e=>{if(e.key==='/'&&!D.open&&!e.ctrlKey&&!e.metaKey&&$('#q')&&document.activeElement!==$('#q')){e.preventDefault();$('#q').focus()}});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!D.open&&!viewer.open&&!e.ctrlKey&&!e.metaKey&&$('#q')&&document.activeElement!==$('#q')){e.preventDefault();$('#q').focus()}});
 D.addEventListener('cancel',e=>{e.preventDefault();if(!pending)close()});
 D.addEventListener('click',e=>{if(pending||e.target!==D)return;const r=D.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)close()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stopCam&&D.querySelector('video')?.srcObject)close()});

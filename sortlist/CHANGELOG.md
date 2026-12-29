@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.3.0
+
+- Jeder Gegenstand kann ein eigenes Foto bekommen. Am Handy kannst du die Kamera oder die Galerie wählen.
+- Tippe in der Kiste oder in der Gegenstandsliste auf das Vorschaubild, um das Foto groß zu sehen.
+- Die App verkleinert Fotos, entfernt Metadaten und speichert sie zusammen mit dem Inventar.
+- Das Sortlist-Symbol und das Logo erscheinen im App-Store und auf der App-Seite.
+- Sichere die App vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank von 0.2.0 automatisch. Für eine Rückkehr zu 0.2.0 benötigst du das alte Backup.
+
 ## 0.2.0
 
 - Gemeinsame SQLite-Datenbank für Lagerorte, Kisten, Gegenstände und Fotos
