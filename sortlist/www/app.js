@@ -1,3 +1,4 @@
+import {ApiError, readInventory, writeInventory} from './api.js';
 import {buildLabels} from './labels.js';
 import icons from './lib/icons.js';
 import qr from './lib/encode.mjs';
@@ -6,38 +7,119 @@ const $=sel=>document.querySelector(sel);
 const E=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const I=(k,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.package}</svg>`;
 const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
-const fields=['USB-Kabel','Bild & Video','Netzwerkkabel','Netzteile','Werkzeug','Elektronik'];
-const itemSeed=[
- [['USB-C auf USB-C',3,'1 m'],['USB-A auf USB-C',2,'Ladekabel'],['Lightning-Kabel',1,'iPhone'],['Micro-USB',null,'Datenkabel']],
- [['HDMI-Kabel',3,'2 m, 4K'],['HDMI-Adapter',1,'HDMI auf VGA'],['DisplayPort-Kabel',2,'Monitor'],['DVI-Adapter',1,'DVI auf HDMI'],['VGA-Kabel',1,'Monitor']],
- [['LAN-Kabel blau',3,'Cat 6, 2 m, RJ45'],['LAN-Kabel gelb',1,'Cat 5e, 1 m'],['Patchkabel grau',2,'Cat 6a, RJ45']],
- [['USB-C-Ladegerät',3,'20 W'],['USB-A-Netzteil',2,'5 V'],['Schnellladegerät',1,'65 W']],
- [['Kreuzschlitzschraubendreher',2,'PH1, PH2'],['Schlitzschraubendreher',2,''],['Kombizange',1,''],['Seitenschneider',1,''],['Spitzzange',1,'']],
- [['ESP32-Board',4,'Mikrocontroller'],['Steckbrett',1,'Breadboard'],['Jumper-Kabel',null,'Dupont, bunt']]
-];
-const key='sortlist.demo.v1', D=$('#sheet');
+const D=$('#sheet');
 const id=n=>'K'+String(n).padStart(2,'0');
-function fresh(){
- let i=0;
- return {places:[{id:1,name:'Keller'}],boxes:Array.from({length:10},(_,k)=>({id:id(k+1),name:fields[k]||'',loc:1,img:k<6?k:-1,items:(itemSeed[k]||[]).map(([name,n,note])=>({id:++i,name,n,note}))})),last:10,item:i,place:1}
-}
-let db=fresh(),storageOK=true;
-try{const saved=localStorage.getItem(key);if(saved)db=JSON.parse(saved)}catch{storageOK=false}
-let page='boxes',mode='grid',term='',where=0,kind='all',sort='number',selection=new Set(db.boxes.map(b=>b.id));
+let db=null, selection=new Set();
+let page='boxes',mode='grid',term='',where=0,kind='all',sort='number';
+let syncing=false, needsRead=false, pending=0, queue=Promise.resolve();
 let toastTimer,active=null,back=null,stopCam=null;
 const loc=b=>db.places.find(p=>p.id===b.loc)?.name||'Ohne Ort';
 const box=k=>db.boxes.find(b=>b.id===k);
-const title=b=>b.name||'Freie Kiste';
+const title=b=>b.name||(b.items.length?'Kiste '+b.id:'Freie Kiste');
 const chars=s=>(''+s).toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/g,'ss').replace(/[\W_]+/g,'');
 const match=(...v)=>chars(v.join(' ')).includes(chars(term.trim()));
 const howMany=n=>n===0?'Leer':n===1?'1 Eintrag':n+' Einträge';
 const count=n=>n===1?'1 Kiste':n+' Kisten';
 const toast=m=>{clearTimeout(toastTimer);$('#toast').textContent=m;$('#toast').className='show';toastTimer=setTimeout(()=>$('#toast').className='',2600)};
-function save(msg){
- try{localStorage.setItem(key,JSON.stringify(db));storageOK=true}catch{storageOK=false}
- if(!storageOK)toast('Speicher voll oder gesperrt. Änderung gilt nur bis zum Neuladen.');
- else if(msg)toast(msg);
+function connectionIssue(message=''){
+ const el=$('#connection');
+ el.hidden=!message;
+ el.querySelector('span').textContent=message;
+}
+function applyInventory(next){
+ const ids=next.boxes.map(b=>b.id);
+ if(!db||selection.size===db.boxes.length)selection=new Set(ids);
+ else selection=new Set(ids.filter(k=>selection.has(k)));
+ db=next;
+ if(where&&!db.places.some(p=>p.id===where))where=0;
+ const search=$('#q');
+ const cursor=search&&document.activeElement===search?[search.selectionStart,search.selectionEnd]:null;
  render();
+ if(cursor&&$('#q')){
+   $('#q').focus({preventScroll:true});
+   $('#q').setSelectionRange(...cursor);
+ }
+}
+function canRefresh(){
+ // Never replace a form, a confirmation or a live camera while the user is busy.
+ return !pending&&!document.hidden&&(!D.open||D.querySelector('.inside'));
+}
+async function refresh(){
+ if(syncing||!canRefresh())return;
+ syncing=true;
+ const before=db;
+ try{
+   const next=await readInventory(db?.version);
+   if(db!==before||!canRefresh())return;
+   needsRead=false;
+   connectionIssue();
+   if(!next||db?.version===next.version)return;
+   applyInventory(next);
+   if(active){
+     if(box(active))detail(active,true);
+     else{close();toast('Die Kiste wurde auf einem anderen Gerät gelöscht.')}
+   }
+ }catch{
+   if(db===before&&!pending){
+     connectionIssue(db?'Verbindung unterbrochen. Der Bestand kann veraltet sein.':'Das Inventar konnte nicht geladen werden.');
+     if(!db)$('#main').textContent='';
+   }
+ }finally{syncing=false}
+}
+function write(method,path,data,record,done){
+ // Serialize quick taps on +/−. Each request changes exactly one record.
+ if(needsRead){
+   fail('Bitte lade zuerst den aktuellen Bestand.');
+   refresh();
+   return;
+ }
+ const adjustment=path.endsWith('/adjust');
+ if(pending&&!adjustment)return;
+ pending++;
+ document.body.setAttribute('aria-busy','true');
+ queue=queue.then(async()=>{
+   if(needsRead)return;
+   let saved;
+   try{
+     saved=await writeInventory(method,path,data,record?.rev);
+   }catch(error){
+     const known=error instanceof ApiError&&[404,409,412,413,415,422,428].includes(error.status);
+     const conflict=known&&[404,409,412].includes(error.status);
+     if(!known){
+       // A lost response can mean a successful commit. Never replay a POST.
+       needsRead=true;
+       connectionIssue('Speichern nicht bestätigt. Bitte prüfe den Bestand, bevor du es erneut versuchst.');
+       fail('Verbindung unterbrochen. Bitte prüfe erst den aktuellen Bestand.');
+     }else{
+       fail(error.message);
+     }
+     if((!known||conflict)&&D.open&&!D.querySelector('.inside')){
+       const button=document.createElement('button');
+       button.className='outline wide';
+       button.textContent=known?'Eingabe verwerfen und neu laden':'Aktuellen Bestand prüfen';
+       button.onclick=()=>{close();refresh()};
+       $('#reload-entry')?.remove();
+       button.id='reload-entry';
+       $('#error').after(button);
+       if(needsRead)D.querySelectorAll('button[type=submit],#confirm').forEach(b=>b.disabled=true);
+       button.scrollIntoView({block:'nearest'});
+     }
+     return;
+   }
+   connectionIssue();
+   applyInventory(saved.inventory);
+   done(saved.id);
+ }).catch(()=>{
+   needsRead=true;
+   connectionIssue('Bitte lade den Bestand neu.');
+   fail('Bitte lade den Bestand neu.');
+ }).finally(()=>{
+   if(--pending===0){
+     document.body.removeAttribute('aria-busy');
+     if(needsRead||!$('#connection').hidden||$('#error')?.textContent)refresh();
+   }
+ });
+ return queue;
 }
 function resetFilter(){term='';where=0;kind='all';sort='number'}
 function nav(k,m=false){
@@ -50,7 +132,7 @@ function layout(){
  $('#head').innerHTML=`<div class="top wrap">
  <button class="brand" data-action="page" data-id="boxes" aria-label="Sortlist Start"><img src="./assets/mark.svg" alt="" width="34" height="36">Sortlist</button>
  <nav aria-label="Hauptnavigation">${Object.keys(pages).map(k=>nav(k)).join('')}</nav>
- <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button><button class="profile" data-action="about" aria-label="Über diesen Prototyp und Einstellungen" title="Einstellungen">${I('settings',21)}</button></div></div>`;
+ <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button><button class="profile" data-action="about" aria-label="Über Sortlist" title="Über Sortlist">${I('settings',21)}</button></div></div>`;
  $('#mobile').innerHTML=['boxes','items','scan','places','print'].map(k=>nav(k,true)).join('');
 }
 function render(){
@@ -69,15 +151,15 @@ function render(){
  ${isBox?`<div class="switch" role="group" aria-label="Darstellung">${['grid','list'].map((m,i)=>`<button aria-label="${i?'Listenansicht':'Rasteransicht'}" aria-pressed="${mode===m}" data-action="mode" data-id="${m}">${I(i?'list':'layout-grid',20)}</button>`).join('')}</div>`:''}</div>`:''}
  ${isLabel?`<div class="paper"><div>${I('printer',23)}<div><b>Avery Zweckform 3490</b><small>A4 · 24 Etiketten · 70 × 36 mm</small></div></div><div><b id="num">${selection.size} ausgewählt</b><button class="link" data-action="selectall">${selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen'}</button></div></div>
  <p class="hint">Der Code bleibt gleich, wenn du den Inhalt änderst. Drucke den Bogen zuerst bei 100 % auf Normalpapier und teste ihn mit dem Sortlist-Scanner.</p>`:''}
- ${storageOK?'':'<p class="storage-warning" role="alert">Der Browserspeicher ist voll oder gesperrt. Änderungen können beim Neuladen verloren gehen.</p>'}
+
  <div id="results"></div>
- <footer><button data-action="about">${I('info',15)} Prototyp mit Beispieldaten</button><span>Speicherung nur in diesem Browser</span></footer>
+ <footer><button data-action="about">${I('info',15)} Über Sortlist</button><span>Gemeinsames Inventar</span></footer>
  </div>`;
  results();
 }
 function visual(b,s=''){
  const im=b.img;
- let pic=typeof im==='string'?`<img class="real" alt="" src="${E(im)}">`:im>=0?`<div class="stock p${im}"></div>`:`<div class="unused">${I('package-open',55)}</div>`;
+ let pic=typeof im==='string'?`<img class="real" loading="lazy" decoding="async" alt="" src="${E(im)}">`:im>=0?`<div class="stock p${im}"></div>`:`<div class="unused">${I('package-open',55)}</div>`;
  return `<div class="art ${s}">${pic}</div>`
 }
 function card(b){
@@ -134,7 +216,7 @@ function modal(title,inner,goBack=null){
  D.setAttribute('aria-label',title);
  if(!D.open)D.showModal();document.body.classList.add('locked');D.scrollTop=0;
 }
-function close(){if(stopCam)stopCam();D.close();document.body.classList.remove('locked');D.innerHTML='';active=null;back=null}
+function close(){if(stopCam)stopCam();D.close();document.body.classList.remove('locked');D.innerHTML='';active=null;back=null;queueMicrotask(refresh)}
 function fail(m){if($('#error')?.textContent===m)return;if($('#error')){$('#error').textContent=m;$('#error').scrollIntoView({block:'nearest'})}else toast(m)}
 function detail(k,preserve=false){
  const b=box(k);if(!b)return;
@@ -168,9 +250,9 @@ function filter(){
 
 
 function boxForm(k){
- const orig=box(k),b=orig||{id:id(db.last+1),name:'',loc:where||db.places[0].id,img:-1};
+ const orig=box(k),b=orig||{id:null,name:'',loc:where||db.places[0].id,img:-1};
  let img=b.img;
- modal(orig?k+' bearbeiten':'Neue Kiste · '+b.id,`<form id="boxform">
+ modal(orig?k+' bearbeiten':'Neue Kiste',`<form id="boxform">
  ${field('name','Name',b.name,'z. B. Audiokabel','maxlength="55"')}
  <label>Lagerort${select('loc',byLoc(),b.loc)}</label>
  <div id="photos"></div>
@@ -194,10 +276,13 @@ function boxForm(k){
    e.preventDefault();const f=new FormData(form);
    const name=String(f.get('name')).trim();
    if(!name&&!orig)return fail('Bitte gib einen Namen ein.');
-   Object.assign(b,{name,loc:Number(f.get('loc')),img});
-   if(!orig){b.items=[];db.boxes.push(b);db.last++;selection.add(b.id)}
-   if(where&&where!==b.loc)where=0;
-   save();detail(b.id);
+   const data={name,loc:Number(f.get('loc'))};
+   if(img!==b.img)data.img=img;
+   write(orig?'PUT':'POST',orig?'boxes/'+k:'boxes',data,orig,savedId=>{
+     if(!orig)selection.add(savedId);
+     if(where&&where!==data.loc){where=0;render()}
+     detail(savedId);
+   });
  };
 }
 function itemForm(k,itemId){
@@ -214,11 +299,11 @@ function itemForm(k,itemId){
    e.preventDefault();const f=new FormData(form),target=box(f.get('target'));
    const fields={name:String(f.get('name')).trim(),note:String(f.get('note')).trim(),n:f.get('qty')===''?null:Number(f.get('qty'))};
    if(!fields.name)return fail('Bitte gib eine Bezeichnung ein.');
-   const v=a||{id:++db.item};
-   if(a&&b!==target)b.items=b.items.filter(x=>x.id!==v.id);
-   Object.assign(v,fields);
-   if(!a||target!==b)target.items.push(v);
-   save('Gespeichert in '+target.id);if(active||!a||target!==b)detail(target.id);else close();
+   const data={...fields,box:target.id};
+   write(a?'PUT':'POST',a?'items/'+a.id:'items',data,a,()=>{
+     if(active||!a||target!==b)detail(target.id);
+     else{close();toast('Gespeichert in '+target.id)}
+   });
  };
 }
 function placeForm(n){
@@ -230,21 +315,21 @@ function placeForm(n){
  $('#placeform').onsubmit=e=>{
   e.preventDefault();const name=String(new FormData(e.target).get('name')).trim();
   if(!name)return fail('Bitte gib eine Bezeichnung ein.');
-  if(db.places.some(v=>v!==p&&chars(v.name)===chars(name)))return fail('Der Name ist schon vergeben.');
-  if(p)p.name=name;else db.places.push({id:++db.place,name});
-  close();save('Lagerort gespeichert');
- }
+  write(p?'PUT':'POST',p?'places/'+p.id:'places',{name},p,()=>{
+    close();toast('Lagerort gespeichert');
+  });
+ };
 }
 function confirmDialog(title,text,yes,fn,cancel){
  modal(title,`<p class="hint">${E(text)}</p><div class="pair"><button class="outline" id="cancel">Abbrechen</button><button class="primary warn" id="confirm">${E(yes)}</button></div>`);
- $('#cancel').onclick=cancel;$('#confirm').onclick=fn;
+ $('#cancel').onclick=()=>{if(!pending)cancel()};$('#confirm').onclick=fn;
 }
 function about(){
  modal('Über Sortlist',`<div class="about">
- <img src="./assets/mark.svg" width="50" height="51" alt=""><h3>Dein privater Entwurf</h3>
- <p>Die zehn Kisten sind Beispiele. Änderungen und eigene Fotos bleiben im Speicher dieses Browsers. Es gibt noch keine Verbindung zu Home Assistant.</p>
- <p>Scanne einen Sortlist-Code mit dem Scanner der App oder gib die Kistennummer ein. Die Etiketten enthalten keine Inventardaten.</p>
- <button class="outline wide" data-action="reset">${I('rotate-ccw',17)}Beispieldaten wiederherstellen</button></div>`)
+ <img src="./assets/mark.svg" width="50" height="51" alt=""><h3>Gemeinsames Inventar</h3>
+ <p>Kisten, Fotos und Stückzahlen werden zentral in Sortlist gespeichert. Andere Geräte übernehmen Änderungen nach wenigen Sekunden.</p>
+ <p>Scanne einen Sortlist-Code oder gib die Kistennummer ein. Die Etiketten enthalten keine Inventardaten.</p>
+ <button class="outline wide" data-action="refresh">${I('rotate-ccw',17)}Jetzt aktualisieren</button></div>`)
 }
 async function canvasFile(file,size){
  const url=URL.createObjectURL(file);
@@ -314,6 +399,8 @@ function toPage(k){close();resetFilter();page=k;render();window.scrollTo(0,0)}
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-action]');if(!btn)return;
  const {action,id:k,key:ix}=btn.dataset;
+ if(action==='refresh'&&!pending){close();refresh();return}
+ if(!db||(pending&&action!=='inc'&&action!=='dec'))return;
  const b=box(k),a=b?.items.find(i=>i.id===Number(ix));
  switch(action){
   case 'page':toPage(k);break;
@@ -333,16 +420,30 @@ document.addEventListener('click',async e=>{
   case 'newplace':placeForm();break;
   case 'place':placeForm(Number(k));break;
   case 'inc':case 'dec':
-   a.n=Math.min(99999,Math.max(0,a.n+(action==='inc'?1:-1)));save();if(active)detail(k,true);break;
+   if(!a)return;
+   write('POST','items/'+a.id+'/adjust',{delta:action==='inc'?1:-1},null,()=>{
+     if(active&&box(active))detail(active,true);
+   });
+   break;
   case 'delitem':
-   confirmDialog('Gegenstand löschen?',a.name+' aus '+k+' entfernen?','Löschen',()=>{b.items=b.items.filter(v=>v!==a);save('Gegenstand entfernt');if(active)detail(k);else close()},()=>itemForm(k,a.id));break;
+   confirmDialog('Gegenstand löschen?',a.name+' aus '+k+' entfernen?','Löschen',()=>{
+     write('DELETE','items/'+a.id,undefined,a,()=>{
+       if(active)detail(k);
+       else{close();toast('Gegenstand entfernt')}
+     });
+   },()=>itemForm(k,a.id));break;
   case 'delbox':
    if(b.items.length)return;
-   confirmDialog(k+' löschen?','Der QR-Code für '+k+' verliert damit seine Funktion.','Löschen',()=>{db.boxes=db.boxes.filter(v=>v!==b);selection.delete(k);close();save('Kiste gelöscht')},()=>boxForm(k));break;
-  case 'delplace':
-   if(db.boxes.some(v=>v.loc===Number(k))||db.places.length<2)return;
-   confirmDialog('Ort löschen?','Dieser leere Lagerort wird entfernt.','Löschen',()=>{db.places=db.places.filter(p=>p.id!==Number(k));close();save('Ort gelöscht')},()=>placeForm(Number(k)));break;
-  case 'reset':confirmDialog('Entwurf zurücksetzen?','Deine Änderungen und Fotos in diesem Browser werden gelöscht. Die zehn Beispielkisten erscheinen wieder.','Zurücksetzen',()=>{db=fresh();selection=new Set(db.boxes.map(b=>b.id));toPage('boxes');save('Zurückgesetzt')},about);break;
+   confirmDialog(k+' löschen?','Der QR-Code für '+k+' verliert damit seine Funktion.','Löschen',()=>{
+     write('DELETE','boxes/'+k,undefined,b,()=>{close();toast('Kiste gelöscht')});
+   },()=>boxForm(k));break;
+  case 'delplace':{
+   const place=db.places.find(p=>p.id===Number(k));
+   if(!place||db.boxes.some(v=>v.loc===place.id)||db.places.length<2)return;
+   confirmDialog('Ort löschen?','Diesen leeren Lagerort entfernen?','Löschen',()=>{
+     write('DELETE','places/'+place.id,undefined,place,()=>{close();toast('Ort gelöscht')});
+   },()=>placeForm(place.id));break;
+  }
   case 'scan':scan();break;
   case 'selectall':selection=new Set(selection.size===db.boxes.length?[]:db.boxes.map(b=>b.id));render();break;
   case 'pdf':{
@@ -370,9 +471,12 @@ document.addEventListener('submit',e=>{
  const f=new FormData(e.target);where=Number(f.get('loc'));kind=f.get('kind');sort=f.get('sort');close();render();
 });
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!D.open&&!e.ctrlKey&&!e.metaKey&&$('#q')&&document.activeElement!==$('#q')){e.preventDefault();$('#q').focus()}});
-D.addEventListener('cancel',e=>{e.preventDefault();close()});
-D.addEventListener('click',e=>{if(e.target!==D)return;const r=D.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)close()});
+D.addEventListener('cancel',e=>{e.preventDefault();if(!pending)close()});
+D.addEventListener('click',e=>{if(pending||e.target!==D)return;const r=D.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)close()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stopCam&&D.querySelector('video')?.srcObject)close()});
 window.addEventListener('pagehide',()=>{if(stopCam)close()});
-render()
-
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+window.addEventListener('online',refresh);
+window.addEventListener('pageshow',refresh);
+setInterval(refresh,5000);
+refresh();

@@ -1,7 +1,7 @@
 name: Sortlist
 slug: sortlist
-version: "0.1.0"
-description: Kisten und Gegenstände mit QR-Codes finden und Stückzahlen verwalten. Prototyp mit lokalem Browserspeicher.
+version: "0.2.0"
+description: Kisten und Gegenstände mit QR-Codes finden und Stückzahlen verwalten. Gemeinsames Inventar mit SQLite.
 url: https://github.com/deadshadow1712/Sortlist
 arch:
   - amd64

@@ -1,0 +1,264 @@
+"""HTTP API and same-origin web UI. The Supervisor authenticates ingress sessions."""
+
+import base64
+import binascii
+import io
+import re
+import sqlite3
+import unicodedata
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from PIL import Image
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import database as db
+
+WWW = Path(__file__).with_name("www")
+SUPERVISOR = "172.30.32.2"
+MAX_BODY = 1024 * 1024
+MAX_ID = 2**53 - 1
+JPEG_PREFIX = "data:image/jpeg;base64,"
+
+
+class Form(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+
+class Place(Form):
+    name: str = Field(min_length=1, max_length=45)
+
+
+class Box(Form):
+    name: str = Field(max_length=55)
+    loc: int = Field(ge=1, le=MAX_ID)
+    img: str | Annotated[int, Field(ge=-1, le=-1)] | None = None
+
+
+class Item(Form):
+    box: str
+    name: str = Field(min_length=1, max_length=100)
+    n: Annotated[int, Field(ge=0, le=99999)] | None
+    note: str = Field(default="", max_length=200)
+
+
+class Adjustment(Form):
+    delta: int = Field(ge=-1, le=1)
+
+
+def number(code):
+    if not re.fullmatch(r"K(?:0[1-9]|[1-9][0-9]{1,4})", code):
+        raise HTTPException(422, "Ungültige Kistennummer.")
+    return int(code[1:])
+
+
+def photo_bytes(value):
+    if value is None or value == -1:
+        return None
+    if not value.startswith(JPEG_PREFIX):
+        raise HTTPException(422, "Bitte wähle ein JPEG-Foto.")
+    try:
+        raw = base64.b64decode(value[len(JPEG_PREFIX):], validate=True)
+        with Image.open(io.BytesIO(raw), formats=["JPEG"]) as image:
+            if max(image.size) > 1024:
+                raise HTTPException(422, "Das Foto darf höchstens 1024 Pixel pro Seite haben.")
+            # Decode, validate and strip metadata before storing.
+            output = io.BytesIO()
+            image.convert("RGB").save(output, "JPEG", quality=88)
+            return output.getvalue()
+    except (ValueError, OSError, binascii.Error, Image.DecompressionBombError) as error:
+        raise HTTPException(422, "Das Foto konnte nicht gelesen werden.") from error
+
+
+def require_revision(if_match: Annotated[str | None, Header(description='Version des Eintrags, z. B. "1"')] = None):
+    if if_match is None:
+        raise HTTPException(428, "Die Version des Eintrags fehlt.")
+    return if_match
+
+
+Revision = Annotated[str, Depends(require_revision)]
+
+
+def ensure_record(conn, table, key, expected=None):
+    """Table names come only from the fixed routes below."""
+    if not 1 <= key <= MAX_ID:
+        raise HTTPException(404, "Eintrag nicht gefunden.")
+    row = conn.execute(f"SELECT rev FROM {table} WHERE id = ?", (key,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Dieser Eintrag ist nicht mehr vorhanden.")
+    if expected is not None and expected != f'"{row["rev"]}"':
+        raise HTTPException(412, "Der Eintrag wurde inzwischen geändert.")
+
+
+def place_key(conn, name, exclude_id=None):
+    key = unicodedata.normalize("NFC", name.casefold())
+    row = conn.execute("SELECT id FROM places WHERE name_key = ?", (key,)).fetchone()
+    if row and row["id"] != exclude_id:
+        raise HTTPException(409, "Dieser Lagerort existiert bereits.")
+    return key
+
+
+def create_app(db_path: Path, *, ingress: bool = True):
+    db.initialize(db_path)
+    app = FastAPI(title="Sortlist", version="0.2.0", docs_url=None, redoc_url=None,
+                  openapi_url="/api/openapi.json", redirect_slashes=False)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        # Uvicorn runs with proxy_headers=False. Do not trust forwarded IP headers.
+        allowed = {SUPERVISOR} if ingress else {"127.0.0.1", "::1"}
+        if not request.client or request.client.host not in allowed:
+            return Response(status_code=403)
+        if not ingress and request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            return Response(status_code=403)
+        if request.method in {"POST", "PUT", "DELETE"}:
+            if request.headers.get("sec-fetch-site") == "cross-site":
+                return Response(status_code=403)
+            mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+            if request.method != "DELETE" and mime != "application/json":
+                return JSONResponse({"detail": "JSON erwartet."}, status_code=415)
+            # Do not let an unbounded payload reach the JSON parser.
+            size = request.headers.get("content-length", "")
+            if not size and request.method != "DELETE":
+                return JSONResponse({"detail": "Größenangabe fehlt."}, status_code=411)
+            if size and (len(size) > 10 or not size.isascii() or not size.isdigit()
+                         or int(size) > MAX_BODY):
+                return JSONResponse({"detail": "Das Foto ist zu groß."}, status_code=413)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def bad_input(request, exc):
+        return JSONResponse({"detail": "Bitte prüfe die Eingaben und die Stückzahl."}, status_code=422)
+
+    @app.exception_handler(sqlite3.Error)
+    async def db_error(request, exc):
+        return JSONResponse({"detail": "Datenbank nicht verfügbar. Bitte erneut laden."}, status_code=503)
+
+    @app.get("/api/inventory")
+    def inventory(response: Response, if_none_match: Annotated[str | None, Header()] = None):
+        with db.transaction(db_path) as conn:
+            etag = f'"{db.version(conn)}"'
+            if if_none_match == etag:
+                return Response(status_code=304, headers={"ETag": etag})
+            response.headers["ETag"] = etag
+            return db.snapshot(conn)
+
+    @app.get("/api/boxes/{code}/photo")
+    def photo(code: str):
+        with db.transaction(db_path) as conn:
+            row = conn.execute("SELECT photo FROM boxes WHERE id = ?", (number(code),)).fetchone()
+            if not row or row["photo"] is None:
+                raise HTTPException(404, "Kein Foto vorhanden.")
+            return Response(row["photo"], media_type="image/jpeg")
+
+    @app.post("/api/places")
+    def add_place(place: Place):
+        with db.transaction(db_path, write=True) as conn:
+            key = place_key(conn, place.name)
+            cursor = conn.execute("INSERT INTO places(name,name_key) VALUES (?,?)", (place.name, key))
+            return db.result(conn, cursor.lastrowid)
+
+    @app.put("/api/places/{place_id}")
+    def edit_place(place_id: int, place: Place, revision: Revision):
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "places", place_id, revision)
+            key = place_key(conn, place.name, place_id)
+            conn.execute("UPDATE places SET name=?, name_key=?, rev=rev+1 WHERE id=?",
+                         (place.name, key, place_id))
+            return db.result(conn, place_id)
+
+    @app.delete("/api/places/{place_id}")
+    def delete_place(place_id: int, revision: Revision):
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "places", place_id, revision)
+            if conn.execute("SELECT count(*) FROM places").fetchone()[0] == 1:
+                raise HTTPException(409, "Ein Lagerort muss erhalten bleiben.")
+            if conn.execute("SELECT 1 FROM boxes WHERE place_id=?", (place_id,)).fetchone():
+                raise HTTPException(409, "An diesem Ort stehen noch Kisten.")
+            conn.execute("DELETE FROM places WHERE id=?", (place_id,))
+            return db.result(conn, place_id)
+
+    @app.post("/api/boxes")
+    def add_box(box: Box):
+        photo = photo_bytes(box.img)
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "places", box.loc)
+            if conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0] >= 99999:
+                raise HTTPException(409, "Alle fünfstelligen Kistennummern sind vergeben.")
+            cursor = conn.execute("INSERT INTO boxes(name,place_id,photo) VALUES (?,?,?)",
+                                  (box.name, box.loc, photo))
+            return db.result(conn, db.box_code(cursor.lastrowid))
+
+    @app.put("/api/boxes/{code}")
+    def edit_box(code: str, box: Box, revision: Revision):
+        key = number(code)
+        photo = photo_bytes(box.img)
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "boxes", key, revision)
+            ensure_record(conn, "places", box.loc)
+            conn.execute("UPDATE boxes SET name=?, place_id=?, rev=rev+1 WHERE id=?",
+                         (box.name, box.loc, key))
+            if box.img is not None:
+                conn.execute("UPDATE boxes SET photo=? WHERE id=?", (photo, key))
+            return db.result(conn, code)
+
+    @app.delete("/api/boxes/{code}")
+    def delete_box(code: str, revision: Revision):
+        key = number(code)
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "boxes", key, revision)
+            if conn.execute("SELECT 1 FROM items WHERE box_id=?", (key,)).fetchone():
+                raise HTTPException(409, "Die Kiste enthält noch Gegenstände.")
+            conn.execute("DELETE FROM boxes WHERE id=?", (key,))
+            return db.result(conn, code)
+
+    @app.post("/api/items")
+    def add_item(item: Item):
+        key = number(item.box)
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "boxes", key)
+            cursor = conn.execute("INSERT INTO items(box_id,name,quantity,note) VALUES (?,?,?,?)",
+                                  (key, item.name, item.n, item.note))
+            return db.result(conn, cursor.lastrowid)
+
+    @app.put("/api/items/{item_id}")
+    def edit_item(item_id: int, item: Item, revision: Revision):
+        key = number(item.box)
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "items", item_id, revision)
+            ensure_record(conn, "boxes", key)
+            conn.execute("UPDATE items SET box_id=?, name=?, quantity=?, note=?, rev=rev+1 WHERE id=?",
+                         (key, item.name, item.n, item.note, item_id))
+            return db.result(conn, item_id)
+
+    @app.delete("/api/items/{item_id}")
+    def delete_item(item_id: int, revision: Revision):
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "items", item_id, revision)
+            conn.execute("DELETE FROM items WHERE id=?", (item_id,))
+            return db.result(conn, item_id)
+
+    @app.post("/api/items/{item_id}/adjust")
+    def adjust_item(item_id: int, change: Adjustment):
+        if not change.delta:
+            raise HTTPException(422, "Nur +1 oder −1 ist möglich.")
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "items", item_id)
+            cursor = conn.execute(
+                "UPDATE items SET quantity=quantity+?, rev=rev+1 "
+                "WHERE id=? AND quantity+? BETWEEN 0 AND 99999",
+                (change.delta, item_id, change.delta),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(409, "Stückzahl fehlt oder liegt bereits an der Grenze.")
+            return db.result(conn, item_id)
+
+    app.mount("/", StaticFiles(directory=WWW, html=True), name="ui")
+    return app

@@ -1,12 +1,22 @@
-# Sortlist ausprobieren
+# Sortlist in Home Assistant
 
-1. Suche nach einem Gegenstand oder wähle eine Kiste aus. Die Zahl auf der Kachel zählt unterschiedliche Einträge.
-2. Tippe auf **Gegenstand hinzufügen** und gib die Bezeichnung ein. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest.
-3. Wähle unter **Etiketten** die Kisten aus. Drucke das PDF für Avery Zweckform 3490 zunächst bei 100 % auf Normalpapier und vergleiche es mit dem Etikettenbogen.
-4. Öffne **Scannen** in Sortlist. Falls die Kamera fehlt, wähle ein Foto oder gib die Nummer ein, etwa K02.
+## Erste Schritte
 
-Die QR-Codes enthalten die feste Kistenkennung. Das Inventar bleibt im aktuellen Browser. Mit **Beispieldaten wiederherstellen** in den Einstellungen verwirfst du eigene Änderungen.
+1. Öffne eine der zehn leeren Kisten im Keller, etwa K02. Gib ihr unter **Bearbeiten** einen Namen und bei Bedarf ein Foto.
+2. Tippe auf **Gegenstand hinzufügen**. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** passt du gezählte Bestände an.
+3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
+4. Unter **Etiketten** wählst du die Kisten für den PDF-Druck aus. Teste den Bogen für Avery Zweckform 3490 zunächst bei 100 % auf Normalpapier.
 
-## Test in Home Assistant OS
+Jeder QR-Code enthält eine dauerhafte Kistennummer. Beim Umbenennen oder Verschieben bleibt sie gleich. Nach dem Löschen einer leeren Kiste wird ihre Nummer nie wieder vergeben.
 
-Für eine lokale Testinstallation gehört der Ordner `sortlist` mit der Datei `config.yaml` in das Verzeichnis `/addons/`. Die App ist für manuellen Start und die Anzeige über Ingress eingerichtet. Der Test auf einem Home-Assistant-System steht noch aus.
+## Gemeinsam arbeiten
+
+Öffne auf allen Geräten dieselbe Sortlist-Installation. Die Ansicht aktualisiert sich alle fünf Sekunden und beim Zurückkehren zur App. Offene Eingabeformulare bleiben unverändert. Hat jemand denselben Eintrag bereits geändert, weist Sortlist dich beim Speichern darauf hin. Lade den aktuellen Stand, bevor du deine Änderung erneut eingibst.
+
+Bei unterbrochener Verbindung kann eine Bestätigung fehlen, obwohl die Änderung gespeichert wurde. Prüfe den Bestand, bevor du den Vorgang wiederholst.
+
+## Daten und Betrieb
+
+Die App speichert Orte, Kisten, Gegenstände und Fotos in `/data/sortlist/inventory.sqlite3`. Sichere die App samt Daten über Home Assistant. Die separate Browser-Vorschau behält ihren eigenen Stand. Sortlist übernimmt daraus keine Beispieldaten oder lokalen Änderungen.
+
+Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport. Die Konfiguration ist experimentell und wurde noch nicht im Supervisor getestet.

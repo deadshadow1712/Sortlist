@@ -1,0 +1,2 @@
+-r ../sortlist/requirements.txt
+httpx2==2.18.4
