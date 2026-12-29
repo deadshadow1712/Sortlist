@@ -1,8 +1,12 @@
 """Short-lived transactions for one shared inventory."""
 
+import re
 import sqlite3
+import unicodedata
 from contextlib import contextmanager
+from itertools import count, product
 from pathlib import Path
+from string import ascii_uppercase
 
 
 @contextmanager
@@ -47,8 +51,23 @@ def initialize(path: Path):
                     thumb BLOB NOT NULL
                 )
             """)
-            conn.execute("PRAGMA user_version = 2")
-        elif version != 2:
+            version = 2
+        if version == 2:
+            # Keep boxes.id (including deleted IDs in sqlite_sequence) for QR codes.
+            conn.execute("CREATE TABLE number_series (prefix TEXT PRIMARY KEY, last INTEGER NOT NULL)")
+            conn.execute("ALTER TABLE places ADD COLUMN prefix TEXT REFERENCES number_series(prefix)")
+            conn.execute("CREATE UNIQUE INDEX places_prefix ON places(prefix)")
+            conn.execute("ALTER TABLE boxes ADD COLUMN code TEXT")
+            conn.execute("CREATE UNIQUE INDEX boxes_code ON boxes(code)")
+            conn.execute("INSERT INTO number_series SELECT 'K', seq FROM sqlite_sequence WHERE name='boxes'")
+            for place in conn.execute("SELECT id, name FROM places ORDER BY id").fetchall():
+                prefix = assign_prefix(conn, place["id"], place["name"])
+                if prefix == "K":
+                    conn.execute("UPDATE boxes SET code=printf('K%02d',id) WHERE place_id=?", (place["id"],))
+                else:
+                    renumber(conn, place["id"])
+            conn.execute("PRAGMA user_version = 3")
+        elif version != 3:
             raise RuntimeError(f"Unbekannte Sortlist-Datenbankversion {version}")
 
 
@@ -57,20 +76,60 @@ def version(conn):
 
 
 def box_code(number):
+    """Permanent API and QR identifier, independent of the printed number."""
     return f"K{number:02d}"
+
+
+def initials(name):
+    # The PDF font and manual code entry share a short ASCII alphabet.
+    letters = unicodedata.normalize("NFKD", name.upper())
+    words = re.findall("[A-Z]+", "".join(c for c in letters if not unicodedata.combining(c)))
+    if not words:
+        return "X"
+    return words[0][0] + (words[-1][0] if len(words) > 1 else "")
+
+
+def assign_prefix(conn, place_id, name):
+    used = {r[0] for r in conn.execute("SELECT prefix FROM places WHERE id != ?", (place_id,))}
+    base = initials(name)
+    # First try DK, then DKA, DKB, ... for places with the same initials.
+    choices = (base + "".join(s) for n in count() for s in product(ascii_uppercase, repeat=n))
+    prefix = next(p for p in choices if p not in used)
+    conn.execute("INSERT OR IGNORE INTO number_series VALUES (?, 0)", (prefix,))
+    conn.execute("UPDATE places SET prefix=? WHERE id=?", (prefix, place_id))
+    return prefix
+
+
+def allocate_code(conn, place_id):
+    # All callers hold the write lock. Counters survive moves and deletions.
+    prefix, number = conn.execute("""
+        UPDATE number_series SET last=last+1
+        WHERE prefix=(SELECT prefix FROM places WHERE id=?) RETURNING prefix, last
+    """, (place_id,)).fetchone()
+    return f"{prefix}{number:02d}"
+
+
+def renumber(conn, place_id):
+    rows = conn.execute("SELECT id FROM boxes WHERE place_id=? ORDER BY length(code),code,id",
+                        (place_id,)).fetchall()
+    for row in rows:
+        conn.execute("UPDATE boxes SET code=? WHERE id=?", (allocate_code(conn, place_id), row["id"]))
 
 
 def snapshot(conn):
     """The version and all rows come from the same SQLite snapshot."""
-    places = [dict(row) for row in conn.execute("SELECT id, name, rev FROM places ORDER BY id")]
+    places = [dict(row) for row in conn.execute("""
+        SELECT id, name, rev, prefix, printf('%s%02d', prefix, last+1) AS next_code
+        FROM places JOIN number_series USING (prefix) ORDER BY id
+    """)]
     boxes = {}
     for row in conn.execute(
-        "SELECT id, name, place_id, photo IS NOT NULL AS has_photo, rev FROM boxes ORDER BY id"
+        "SELECT id, code, name, place_id, photo IS NOT NULL AS has_photo, rev FROM boxes ORDER BY id"
     ):
-        code = box_code(row["id"])
-        photo_url = f"./api/boxes/{code}/photo?v={row['rev']}"
+        box_id = box_code(row["id"])
+        photo_url = f"./api/boxes/{box_id}/photo?v={row['rev']}"
         boxes[row["id"]] = {
-            "id": code, "name": row["name"], "loc": row["place_id"], "rev": row["rev"],
+            "id": box_id, "code": row["code"], "name": row["name"], "loc": row["place_id"], "rev": row["rev"],
             "img": photo_url if row["has_photo"] else -1, "items": [],
         }
     for row in conn.execute("""
