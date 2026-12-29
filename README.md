@@ -2,7 +2,9 @@
 
 Kisten und Gegenstände finden, Stückzahlen ändern und QR-Etiketten drucken. Die erste Datenbank enthält die zehn leeren Kisten K01 bis K10 im Keller.
 
-**Version 0.3.0** unterstützt ein optionales Foto pro Gegenstand und pro Kiste. Tippe auf das Vorschaubild, um das Foto zu vergrößern. Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfläche nutzt die [HTTP-Schnittstelle](API.md) von FastAPI. Geöffnete Übersichten und Kisten prüfen alle fünf Sekunden, ob sich etwas geändert hat.
+**Version 0.4.0** bietet 32 Etikettenvorlagen von Avery Zweckform und HERMA. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
+
+Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfläche nutzt die [HTTP-Schnittstelle](API.md) von FastAPI. Geöffnete Übersichten und Kisten prüfen alle fünf Sekunden, ob sich etwas geändert hat.
 
 ## Home Assistant
 
@@ -10,7 +12,7 @@ Kisten und Gegenstände finden, Stückzahlen ändern und QR-Etiketten drucken. D
 
 [Sortlist als Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist). Installiere **Sortlist** im App-Store, starte die App und wähle **Weboberfläche öffnen**. Der Zugriff läuft über Ingress.
 
-**Update von 0.2.0** – Sichere die App mit ihren Daten vor dem Update. Beim ersten Start von 0.3.0 erweitert Sortlist die vorhandene Datenbank automatisch. Für eine Rückkehr zu 0.2.0 brauchst du das vorherige Backup.
+**Update von 0.2.0** – Sichere die App mit ihren Daten vor dem Update. Ab 0.3.0 erweitert Sortlist beim ersten Start die vorhandene Datenbank automatisch. Für eine Rückkehr zu 0.2.0 brauchst du das vorherige Backup.
 
 ## Lokal ausprobieren
 
@@ -35,14 +37,15 @@ python -m unittest discover -s tests -v
 node --test tests/*.test.mjs
 ```
 
-Die Tests nutzen temporäre Datenbanken. Sie prüfen unter anderem gleichzeitige Änderungen, Neustarts, Lagerorte, Fotos und QR-Codes auf dem Avery-Bogen.
+Die Tests nutzen temporäre Datenbanken. Sie prüfen unter anderem gleichzeitige Änderungen, Neustarts, Lagerorte, Fotos, QR-Codes und die Druckpositionen auf mehreren Bögen.
 
-Der optionale Browsertest prüft Fotos in der mobilen Ansicht und am Desktop.
+Die optionalen Browsertests prüfen Fotos und Etikettendruck in der mobilen Ansicht und am Desktop.
 
 ```sh
 python -m pip install playwright
 python -m playwright install chromium
 python -m unittest discover -s tests -p item_photos.py -v
+python -m unittest discover -s tests -p label_printing.py -v
 ```
 
 Das [Sortlist-Symbol](sortlist/www/assets/mark.svg) ist die Vorlage für das App-Symbol und das Logo mit dem Schriftzug in Inter.

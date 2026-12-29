@@ -66,7 +66,7 @@ def prepare(out: Path, build_number: int):
     html = replace(index.read_text("utf-8"), r"<body>", "<body>\n  " + banner)
     # Keep the banner and the UI in sync even if an older asset is still cached.
     for asset in ("app.js", "style.css"):
-        html = replace(html, re.escape(f'"./{asset}"'), f'"./{asset}?v={version}"')
+        html = replace(html, re.escape(f'"./{asset}?v={base}"'), f'"./{asset}?v={version}"')
     index.write_text(html, "utf-8")
 
 
