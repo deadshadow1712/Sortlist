@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildLabels } from '../sortlist/www/labels.js'
+import { buildLabels, validateLayout } from '../sortlist/www/labels.js'
+import { defaultFormat, formats } from '../sortlist/www/formats.js'
 import jsQR from '../sortlist/www/lib/jsQR.js'
 
 // Rasterize the actual PDF rectangles, with a four-module quiet zone.
@@ -19,6 +20,14 @@ function readQR(path) {
   return jsQR(pixels, size, size)?.data
 }
 
+test('Etikettenbögen sind numerisch sortiert, die Standardvorlage bleibt 3490', () => {
+  const sheets = formats.filter(f => !f.cutLines)
+  const numbers = sheets.map(f => Number(f.id.match(/\d+/)[0]))
+  assert.deepEqual(numbers, [...numbers].sort((a, b) => a - b))
+  assert.equal(defaultFormat.id, '3490')
+  assert.equal(new Set(formats.map(f => f.id)).size, formats.length)
+})
+
 test('Avery 3490 verteilt 25 Kisten auf zwei A4-Seiten mit lesbaren QR-Codes', async () => {
   const ids = Array.from({ length: 25 }, (_, i) => 'K' + String(i + 1).padStart(2, '0'))
   const file = buildLabels(ids)
@@ -32,7 +41,117 @@ test('Avery 3490 verteilt 25 Kisten auf zwei A4-Seiten mit lesbaren QR-Codes', a
   assert.deepEqual(labels.map(m => readQR(m[1])), ids.map(id => 'sortlist:v1:' + id))
 })
 
+test('Das Etikett zeigt die Nummer am Lagerort, der QR-Code behält die Kisten-ID', async () => {
+  for (const code of ['DK01', 'MK02']) {
+    const pdf = await buildLabels([{ id: 'K11', code }]).text()
+    assert.ok(pdf.includes('(' + code + ') Tj'))
+    assert.doesNotMatch(pdf, /\(K11\) Tj/)
+    const [, path] = pdf.match(/ cm\n([\s\S]*?)\nf\nQ\n/)
+    assert.equal(readQR(path), 'sortlist:v1:K11')
+  }
+})
+
 test('Leere Auswahl und ungültige Kistenkennung werden abgewiesen', () => {
   assert.throws(() => buildLabels([]), /Keine Kisten/)
   assert.throws(() => buildLabels(['K01)']), /Ungültige Kistenkennung/)
+  for (const box of [
+    null, { id: 'K11' }, { code: 'DK01' }, { id: 'K11)', code: 'DK01' },
+    { id: 'K11', code: 'DK01)' }, { id: 'K11', code: 'Ä01' }, { id: 'K11', code: 'X'.repeat(17) }
+  ]) assert.throws(() => buildLabels([box]), /Ungültige Kistenkennung/)
+})
+
+const mm = points => Number(points) * 25.4 / 72
+const near = (a, b) => assert.ok(Math.abs(a - b) < 0.001, `${a} mm statt ${b} mm`)
+const custom = {
+  paperWidth: 162.8, paperHeight: 88.8, columns: 2, rows: 2,
+  width: 70, height: 36, left: 6.75, top: 8.5, gapX: 3.5, gapY: 5.75
+}
+
+test('Start im letzten Feld, volle Folgeseite und Rest mit eigenen Rändern und Abständen', async () => {
+  const ids = ['K01', 'K02', 'K03', 'K04', 'K05', 'K06']
+  const pdf = await buildLabels(ids, custom, 3).text()
+  assert.match(pdf, /\/PrintScaling \/None/)
+  const sheets = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+  assert.equal(sheets.length, 3)
+  for (const [, w, h] of sheets) {
+    near(mm(w), custom.paperWidth)
+    near(mm(h), custom.paperHeight)
+  }
+  const pages = [...pdf.matchAll(/^stream\n([\s\S]*?)endstream/gm)].map(m => m[1])
+  assert.deepEqual(pages.map(page => [...page.matchAll(/\((K\d+)\) Tj/g)].map(m => m[1])),
+    [['K01'], ['K02', 'K03', 'K04', 'K05'], ['K06']])
+  // Bottom-left QR corners, 7 mm inside each slot.
+  const expected = [[87.25, 9.55], [13.75, 51.3], [87.25, 51.3], [13.75, 9.55], [87.25, 9.55], [13.75, 51.3]]
+  const positions = [...pdf.matchAll(/([\d.]+) ([\d.]+) cm\n/g)]
+  assert.equal(positions.length, expected.length)
+  positions.forEach(([, x, y], i) => {
+    near(mm(x), expected[i][0])
+    near(mm(y), expected[i][1])
+  })
+  assert.equal((await buildLabels(ids.slice(0, 5), custom, 3).text()).match(/\/MediaBox/g).length, 2)
+})
+
+test('A4, A5 und A6 rahmen nur belegte Felder ein, auch nach einem Seitenwechsel', async () => {
+  for (const [id, width, height, cols, rows] of [
+    ['A4', 210, 297, 3, 9], ['A5', 148, 210, 2, 6], ['A6', 105, 148, 1, 4]
+  ]) {
+    const sheet = formats.find(f => f.id === id)
+    assert.ok(sheet?.cutLines, id)
+    assert.deepEqual([sheet.columns, sheet.rows, sheet.gapX, sheet.gapY], [cols, rows, 0, 0])
+    const pdf = await buildLabels(['K01', 'K02'], sheet, cols * rows - 1).text()
+    const pages = [...pdf.matchAll(/^stream\n([\s\S]*?)endstream/gm)]
+    assert.equal(pages.length, 2)
+    const sizes = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+    assert.equal(sizes.length, 2)
+    for (const [, w, h] of sizes) {
+      near(mm(w), width)
+      near(mm(h), height)
+    }
+    const left = (width - cols * 60) / 2
+    const top = (height - rows * 30) / 2
+    // The last cell is at bottom right. The next page starts at top left.
+    pages.forEach(([, page], i) => {
+      const cuts = [...page.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re S/g)]
+      assert.equal(cuts.length, 1)
+      const [, x, y, w, h] = cuts[0]
+      near(mm(x), i ? left : width - left - 60)
+      near(mm(y), i ? height - top - 30 : top)
+      near(mm(w), 60)
+      near(mm(h), 30)
+    })
+  }
+})
+
+test('Alle Vorlagen, schmale und kleine Etiketten lassen QR-Rand und Platz für die Kennung', async () => {
+  const sizes = [...formats, ...[[16, 16], [16, 80], [25.6, 16], [100, 16]].map(([width, height]) =>
+    ({ paperWidth: width, paperHeight: height, width, height, rows: 1, columns: 1, gapX: 0, gapY: 0, top: 0, left: 0 }))]
+  for (const layout of sizes) {
+    const pdf = await buildLabels(['K99999'], layout).text()
+    if (/^(Avery|HERMA)/.test(layout.name)) assert.doesNotMatch(pdf, / re S/)
+    const [, step, x, y, path] = pdf.match(/([\d.]+) ([\d.]+) ([\d.]+) cm\n([\s\S]*?)\nf\nQ/)
+    const [, font, tx, ty] = pdf.match(/\/F1 ([\d.]+) Tf\n0 Tc\n1 0 0 1 ([\d.]+) ([\d.]+) Tm\n\(K99999\) Tj/)
+    const { left, top, paperHeight, width, height } = layout
+    const bottom = paperHeight - top - height
+    const qrRight = mm(x) + 29 * mm(step) // 25 dark modules + 4 clear
+    assert.ok(mm(x) - 4 * mm(step) >= left && qrRight <= left + width)
+    assert.ok(mm(y) - 4 * mm(step) >= bottom && mm(y) + 29 * mm(step) <= bottom + height)
+    assert.ok(mm(tx) >= left && mm(tx) + 3.51 * mm(font) <= left + width)
+    assert.ok(mm(ty) >= bottom && mm(ty) + 0.73 * mm(font) <= bottom + height)
+    assert.ok(mm(tx) >= qrRight || mm(ty) + 0.73 * mm(font) <= mm(y) - 4 * mm(step))
+    assert.equal(readQR(path), 'sortlist:v1:K99999')
+  }
+})
+
+test('Ungültige Maße, überstehende Felder und ungeeignete Startpositionen werden abgewiesen', () => {
+  for (const changes of [
+    { rows: 0 }, { columns: 1.5 }, { rows: 241 }, { paperWidth: 501 }, { paperHeight: NaN },
+    { width: '70' }, { height: 15 }, { left: -1 }, { top: Infinity }, { gapY: -1 }, { gapX: undefined }
+  ]) {
+    assert.throws(() => validateLayout({ ...custom, ...changes }))
+  }
+  assert.throws(() => buildLabels(['K01'], { ...custom, gapX: 20 }), /rechten Papierrand/)
+  assert.throws(() => buildLabels(['K01'], { ...custom, top: 12 }), /unteren Papierrand/)
+  for (const skip of [-1, 0.5, 4, '1', null, NaN]) {
+    assert.throws(() => buildLabels(['K01'], custom, skip), /Startfeld/)
+  }
 })

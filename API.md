@@ -1,10 +1,14 @@
-# Sortlist-API · 0.3.0
+# Sortlist-API · 0.4.0
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
 ## Bestand lesen
 
-`GET ./api/inventory` liefert gemeinsam die Versionsnummer `version`, die zuletzt vergebene Kistennummer `last`, die Liste `places` und die Liste `boxes`. Jede Kiste enthält ihre `items`. Die Antwort enthält ein `ETag`. Sende es als `If-None-Match`, damit die App bei unverändertem Bestand nur den Status 304 zurückgibt.
+`GET ./api/inventory` liefert gemeinsam die Versionsnummer `version`, den letzten internen Kistenzähler `last`, die Liste `places` und die Liste `boxes`. Jede Kiste enthält ihre `items`. Die Antwort enthält ein `ETag`. Sende es als `If-None-Match`, damit die App bei unverändertem Bestand nur den Status 304 zurückgibt.
+
+- `boxes[].id` bleibt die feste Kennung für API-Aufrufe und QR-Codes, z. B. `K11` und `sortlist:v1:K11`.
+- `boxes[].code` ist die sichtbare Nummer für die Oberfläche, die manuelle Eingabe und das Etikett, z. B. `DK01`. Sie kann sich beim Verschieben oder Umbenennen eines Lagerorts ändern.
+- `places[].prefix` und `places[].next_code` liefern Kürzel und Nummernvorschau. Der Server vergibt die Nummer beim Speichern. Bei gleichzeitigen Änderungen gilt die Nummer im zurückgegebenen Bestand.
 
 ## Änderungen
 
@@ -21,7 +25,7 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` und dem aktualisierten `in
 
 `PUT` und `DELETE` funktionieren auch für `places/{id}` und `boxes/{code}`. Sende bei beiden Methoden den Wert `rev` des jeweiligen Eintrags als Header in Anführungszeichen, beispielsweise `If-Match: "1"`. Die Versionsnummer des gesamten Inventars dient nur zum Aktualisieren der Ansicht.
 
-- `box` ist die Kistennummer wie `K02`. `loc` ist die numerische ID des Lagerorts.
+- `box` und der Pfadparameter in `boxes/{code}` verwenden immer die feste Kisten-ID wie `K02`. `loc` ist die numerische ID des Lagerorts.
 - `n` ist eine ganze Zahl von 0 bis 99999 oder `null` für einen Eintrag ohne Mengenzählung. Der Endpunkt `adjust` erlaubt nur +1 oder −1 und addiert direkt zum letzten gespeicherten Wert.
 
 ## Fotos

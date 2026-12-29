@@ -1,0 +1,273 @@
+"""Optional Chromium tests. From the repository root, run
+python -m unittest discover -s tests -p label_printing.py -v
+with Playwright and its Chromium browser installed.
+"""
+
+import os
+import re
+import socket
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+
+import uvicorn
+from playwright.sync_api import expect, sync_playwright
+
+from sortlist.server import create_app
+
+
+def qr_positions(sheet):
+    """Convert each QR transform's translation from PDF points to millimetres."""
+    coords = re.findall(rb"([\d.]+) ([\d.]+) cm$", sheet, re.M)
+    return [(float(x) * 25.4 / 72, float(y) * 25.4 / 72) for x, y in coords]
+
+
+class LabelBrowser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = Path(cls.enterClassContext(TemporaryDirectory())) / "inventory.sqlite"
+        sock = cls.enterClassContext(socket.create_server(("127.0.0.1", 0)))
+        cls.url = f"http://127.0.0.1:{sock.getsockname()[1]}/"
+        config = uvicorn.Config(create_app(path, ingress=False), proxy_headers=False, log_level="error")
+        server = uvicorn.Server(config)
+        thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        cls.addClassCleanup(thread.join, timeout=5)
+        cls.addClassCleanup(setattr, server, "should_exit", True)
+        pw = cls.enterClassContext(sync_playwright())
+        cls.browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        cls.addClassCleanup(cls.browser.close)
+
+    def open_labels(self, mobile=False):
+        width, height = (375, 812) if mobile else (1280, 900)
+        page = self.browser.new_page(
+            viewport={"width": width, "height": height}, is_mobile=mobile, has_touch=mobile
+        )
+        self.addCleanup(page.close)
+        errors = []
+        self.addCleanup(self.assertEqual, errors, [])
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.set_default_timeout(6000)
+        page.goto(self.url)
+        link = page.locator('[data-action="page"][data-id="print"]:visible')
+        if mobile:
+            link.tap()
+        else:
+            link.click()
+        self.format = page.locator("#label-format")
+        self.skip = page.locator("#label-skip")
+        self.pdf = page.locator('#main [data-action="pdf"]')
+        expect(self.format).to_have_value("3490")
+        expect(self.skip).to_have_value("0")
+        return page
+
+    def download_pages(self, page):
+        with page.expect_download() as download:
+            self.pdf.click()
+        data = download.value.path().read_bytes()
+        self.assertTrue(data.startswith(b"%PDF-"))
+        # The generator writes one ASCII content stream per sheet.
+        return re.findall(rb"^stream\n(.*?)^endstream", data, re.M | re.S)
+
+
+class LabelPrinting(LabelBrowser):
+    def test_partial_sheet_and_single_box(self):
+        page = self.open_labels()
+        page.locator('#label-grid button[data-slot="5"]').click()
+        expect(self.skip).to_have_value("5")
+        self.format.select_option("3483")
+        expect(self.skip).to_have_value("0")
+        self.skip.fill("4")
+        expect(self.pdf).to_be_disabled()
+        self.skip.fill("3")
+        expect(page.locator('#label-grid button[data-slot="3"]')).to_have_text("K01")
+        expect(page.locator("#label-start")).to_contain_text("4 Seiten")
+        sheets = self.download_pages(page)
+        ids = [re.findall(rb"\((K\d+)\) Tj", sheet) for sheet in sheets]
+        self.assertEqual(list(map(len, ids)), [1, 4, 4, 1])
+        self.assertEqual(
+            [code for row in ids for code in row], [f"K{i:02}".encode() for i in range(1, 11)]
+        )
+
+        page.locator('[data-action="selectall"]').click()
+        expect(self.pdf).to_be_disabled()
+        page.locator('[data-label="K01"]').check()
+        expect(self.pdf).to_be_enabled()
+        page.get_by_role("button", name="Kisten", exact=True).click()
+        page.locator('[data-action="qr"][data-id="K07"]').click()
+        page.locator('#sheet [data-action="singlepdf"]').click()
+        expect(page.locator("[data-label]:checked")).to_have_count(1)
+        expect(page.locator('[data-label="K07"]')).to_be_checked()
+        expect(self.format).to_have_value("3483")
+        page.locator('#label-grid button[data-slot="3"]').click()
+        (single,) = self.download_pages(page)
+        self.assertEqual(re.findall(rb"\((K\d+)\) Tj", single), [b"K07"])
+        # Numeric skip and a click on field 4 must target the same bottom-right cell.
+        self.assertEqual(qr_positions(single), qr_positions(sheets[0]))
+        [(x, y)] = qr_positions(single)
+        self.assertGreater(x, 105)
+        self.assertLess(y, 148.5)
+
+    def test_sheet_numbers_across_brands(self):
+        self.open_labels()
+        sheets = self.format.locator("optgroup[label=Etikettenbögen] option")
+        ids = sheets.evaluate_all("opts => opts.map(o => o.value)")
+        self.assertLess(ids.index("3489"), ids.index("3490"))
+        self.assertLess(ids.index("4453"), ids.index("4780"))
+        self.assertEqual(ids, sorted(ids, key=lambda code: int(re.search(r"\d+", code)[0])))
+
+    def test_favorite_formats_on_phone(self):
+        page = self.open_labels(mobile=True)
+        star = page.locator("#label-favorite")
+        favorites = self.format.locator("optgroup[label=Favoriten]")
+        expect(favorites).to_have_count(0)
+        self.skip.fill("5")
+        star.tap()
+        expect(star).to_have_attribute("aria-pressed", "true")
+        expect(self.format).to_have_value("3490")
+        expect(self.skip).to_have_value("5")
+        self.format.select_option("A5")
+        expect(star).to_have_attribute("aria-pressed", "false")
+        star.tap()
+        page.reload()
+        page.locator('[data-action="page"][data-id="print"]:visible').tap()
+        expect(self.format).to_have_value("A5")
+        expect(star).to_have_attribute("aria-pressed", "true")
+        expect(self.format.locator("optgroup").first).to_have_attribute("label", "Favoriten")
+        ids = favorites.locator("option").evaluate_all("opts => opts.map(o => o.value)")
+        self.assertCountEqual(ids, ["3490", "A5"])
+        star.tap()
+        expect(star).to_have_attribute("aria-pressed", "false")
+        expect(favorites.locator("option")).to_have_count(1)
+        self.format.select_option("3490")
+        star.tap()
+        expect(favorites).to_have_count(0)
+        expect(self.format).to_have_value("3490")
+
+    def test_cut_paper_on_phone(self):
+        page = self.open_labels(mobile=True)
+        paper = self.format.locator("optgroup[label=Normalpapier] option")
+        self.assertEqual(paper.evaluate_all("opts => opts.map(o => o.value)"), ["A4", "A5", "A6"])
+        for size, slots in [("A4", 27), ("A5", 12), ("A6", 4)]:
+            self.format.select_option(size)
+            expect(page.locator("#label-grid button")).to_have_count(slots)
+            expect(page.locator("#label-measures")).to_contain_text("60 × 30 mm")
+            page.locator('#label-grid [data-slot="1"]').tap()
+            expect(page.locator("#label-reuse")).to_be_hidden()
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        sheets = self.download_pages(page)
+        self.assertEqual([sheet.count(b" re S") for sheet in sheets], [3, 4, 3])
+        page.locator("#label-adjust").tap()
+        form = page.locator("#label-custom")
+        expect(form.locator('[name="size"]')).to_have_value("A6")
+        expect(form.locator('option[value="A3"]')).to_have_count(0)
+        lines = form.locator('[name="cutLines"]')
+        expect(lines).to_be_checked()
+        lines.uncheck()
+        form.locator("button[type=submit]").tap()
+        self.assertNotIn(b" re S", b"".join(self.download_pages(page)))
+        self.format.select_option("3490")
+        self.skip.fill("1")
+        expect(page.locator("#label-reuse")).to_be_visible()
+        self.assertNotIn(b" re S", b"".join(self.download_pages(page)))
+
+    def test_custom_format_on_phone(self):
+        page = self.open_labels(mobile=True)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.format.select_option("custom")
+        form = page.locator("#sheet #label-custom")
+        expect(form).to_be_visible()
+        self.assertTrue(page.locator("#sheet").evaluate("el => el.scrollWidth <= el.clientWidth"))
+        form.locator('[name="size"]').select_option("A5")
+        expect(form.locator('[name="paperWidth"]')).to_have_value("148")
+        expect(form.locator('[name="paperHeight"]')).to_have_value("210")
+        values = {"columns": 2, "rows": 3, "left": 5, "top": 4,
+                  "gapX": 8, "gapY": 4, "height": 60, "width": 80}
+        for field, value in values.items():
+            form.locator(f'[name="{field}"]').fill(str(value))
+        submit = form.locator("button[type=submit]")
+        submit.tap()
+        expect(form).to_be_visible()
+        expect(form.locator("[role=alert]")).not_to_be_empty()
+        form.locator('[name="width"]').fill("60,5")
+        submit.tap()
+        expect(form).not_to_be_visible()
+        expect(page.locator("#label-grid button[data-slot]")).to_have_count(6)
+        page.locator('#label-grid button[data-slot="5"]').tap()
+        expect(self.skip).to_have_value("5")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        sheets = self.download_pages(page)
+        self.assertEqual([len(re.findall(rb"\(K\d+\) Tj", s)) for s in sheets], [1, 6, 3])
+        first, second, *_ = qr_positions(sheets[1])
+        self.assertAlmostEqual(second[0] - first[0], 60.5 + 8, places=3)
+        # Paper is a preference. A fresh print job starts on a new sheet.
+        page.reload()
+        page.locator('[data-action="page"][data-id="print"]:visible').tap()
+        expect(self.format).to_have_value("custom")
+        expect(page.locator("#label-grid button[data-slot]")).to_have_count(6)
+        expect(self.skip).to_have_value("0")
+        page.locator("#label-favorite").tap()
+        self.format.select_option("3490")
+        expect(self.format.locator("optgroup[label=Favoriten] option[value=custom]")).to_have_count(1)
+        self.format.select_option("custom")
+        expect(self.format).to_have_value("custom")
+        expect(page.locator("#label-grid button[data-slot]")).to_have_count(6)
+
+
+# Moving a box changes the initial inventory used by the other print tests.
+class LocationLabels(LabelBrowser):
+    def test_move_keeps_old_qr_and_prints_new_code(self):
+        page = self.open_labels()
+        boxes = page.get_by_role("button", name="Kisten", exact=True)
+        boxes.click()
+        page.locator('[data-action="qr"][data-id="K01"]').click()
+        old_qr = page.locator("#sheet .qrbig svg").screenshot()
+        close = page.locator('#sheet [data-action="close"]')
+        close.click()
+
+        page.locator('[data-action="page"][data-id="places"]:visible').click()
+        page.locator('[data-action="newplace"]').click()
+        page.locator('#placeform input[name="name"]').fill("Dominik Keller")
+        page.locator('#placeform button[type="submit"]').click()
+        expect(page.locator("#placeform")).not_to_be_visible()
+        boxes.click()
+        page.locator('[data-action="box"][data-id="K01"]').click()
+        page.locator('#sheet [data-action="editbox"]').click()
+        page.locator('#boxform select[name="loc"]').select_option(label="Dominik Keller")
+        expect(page.locator("#boxform .number-preview")).to_contain_text("K01 → DK01")
+        page.locator('#boxform button[type="submit"]').click()
+        title = page.locator("#sheet h2")
+        expect(title).to_have_text("Kiste DK01")
+        close.click()
+
+        scan = page.locator('[data-action="scan"]:visible')
+        scan.click()
+        page.locator("#manual input").fill("DK01")
+        page.locator("#manual button").click()
+        expect(title).to_have_text("Kiste DK01")
+        close.click()
+        scan.click()
+        page.locator("#loadqr").set_input_files(
+            {"name": "K01.png", "mimeType": "image/png", "buffer": old_qr}
+        )
+        expect(title).to_have_text("Kiste DK01")
+        page.locator('#sheet [data-action="qr"]').click()
+        page.locator('#sheet [data-action="singlepdf"]').click()
+        expect(page.locator('[data-label="K01"]')).to_be_checked()
+        expect(page.locator('#label-grid [data-slot="0"]')).to_have_text("DK01")
+        (sheet,) = self.download_pages(page)
+        self.assertIn(b"(DK01) Tj", sheet)
+        self.assertNotIn(b"(K01) Tj", sheet)
+
+        # A visible Keller number can equal a different box's internal QR ID.
+        for place, name in [(2, "Audio"), (1, "Video")]:
+            response = page.request.post(self.url + "api/boxes", data={"loc": place, "name": name})
+            self.assertTrue(response.ok)
+        page.reload()
+        for entry, expected in [("K11", "Kiste K11"), ("sortlist:v1:K11", "Kiste DK02")]:
+            scan.click()
+            page.locator("#manual input").fill(entry)
+            page.locator("#manual button").click()
+            expect(title).to_have_text(expected)
+            close.click()

@@ -125,7 +125,7 @@ def place_key(conn, name, exclude_id=None):
 
 def create_app(db_path: Path, *, ingress: bool = True):
     db.initialize(db_path)
-    app = FastAPI(title="Sortlist", version="0.3.0", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.4.0", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False)
 
     @app.middleware("http")
@@ -196,6 +196,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
         with db.transaction(db_path, write=True) as conn:
             key = place_key(conn, place.name)
             cursor = conn.execute("INSERT INTO places(name,name_key) VALUES (?,?)", (place.name, key))
+            db.assign_prefix(conn, cursor.lastrowid, place.name)
             return db.result(conn, cursor.lastrowid)
 
     @app.put("/api/places/{place_id}")
@@ -203,6 +204,12 @@ def create_app(db_path: Path, *, ingress: bool = True):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "places", place_id, revision)
             key = place_key(conn, place.name, place_id)
+            old_name, prefix = conn.execute("SELECT name,prefix FROM places WHERE id=?", (place_id,)).fetchone()
+            if db.initials(place.name) != db.initials(old_name):
+                new_prefix = db.assign_prefix(conn, place_id, place.name)
+                if new_prefix != prefix:
+                    db.renumber(conn, place_id)
+                    conn.execute("UPDATE boxes SET rev=rev+1 WHERE place_id=?", (place_id,))
             conn.execute("UPDATE places SET name=?, name_key=?, rev=rev+1 WHERE id=?",
                          (place.name, key, place_id))
             return db.result(conn, place_id)
@@ -225,8 +232,8 @@ def create_app(db_path: Path, *, ingress: bool = True):
             ensure_record(conn, "places", box.loc)
             if conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0] >= 99999:
                 raise HTTPException(409, "Alle fünfstelligen Kistennummern sind vergeben.")
-            cursor = conn.execute("INSERT INTO boxes(name,place_id,photo) VALUES (?,?,?)",
-                                  (box.name, box.loc, photo))
+            cursor = conn.execute("INSERT INTO boxes(name,place_id,photo,code) VALUES (?,?,?,?)",
+                                  (box.name, box.loc, photo, db.allocate_code(conn, box.loc)))
             return db.result(conn, db.box_code(cursor.lastrowid))
 
     @app.put("/api/boxes/{code}")
@@ -236,6 +243,9 @@ def create_app(db_path: Path, *, ingress: bool = True):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "boxes", key, revision)
             ensure_record(conn, "places", box.loc)
+            old_place = conn.execute("SELECT place_id FROM boxes WHERE id=?", (key,)).fetchone()[0]
+            if old_place != box.loc:
+                conn.execute("UPDATE boxes SET code=? WHERE id=?", (db.allocate_code(conn, box.loc), key))
             conn.execute("UPDATE boxes SET name=?, place_id=?, rev=rev+1 WHERE id=?",
                          (box.name, box.loc, key))
             if box.img is not None:

@@ -7,9 +7,31 @@
 1. Öffne eine der zehn leeren Kisten im Keller, etwa K02. Gib ihr unter **Bearbeiten** einen Namen und bei Bedarf ein Foto.
 2. Tippe auf **Gegenstand hinzufügen**. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** passt du gezählte Bestände an.
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
-4. Unter **Etiketten** wählst du die Kisten für den PDF-Druck aus. Teste den Bogen für Avery Zweckform 3490 zunächst bei 100 % auf Normalpapier.
+4. Unter **Etiketten** wählst du die Kisten für den PDF-Druck aus.
 
-Jeder QR-Code enthält eine dauerhafte Kistennummer. Beim Umbenennen oder Verschieben bleibt sie gleich. Nach dem Löschen einer leeren Kiste wird ihre Nummer nie wieder vergeben.
+## Kistennummern
+
+Sortlist nimmt die Anfangsbuchstaben des ersten und letzten Wortes im Lagerort. „Dominik Keller“ ergibt **DK01**, **DK02** und so weiter. Bei „Keller“ reicht **K**. Ist das Kürzel vergeben, ergänzt Sortlist einen Buchstaben, etwa **DKA**. Unter **Lagerorte** siehst du die Kürzel.
+
+Beim Verschieben erhält die Kiste die nächste Nummer am Zielort. Auch wenn du einen Lagerort umbenennst und sich sein Kürzel ändert, bekommen die zugehörigen Kisten neue Nummern. Vergebene Nummern bleiben reserviert.
+
+**Alte Etiketten funktionieren weiterhin.** Der QR-Code bleibt mit derselben Kiste verknüpft. Tippe bei manueller Eingabe die aktuelle Nummer ein. Drucke das Etikett bei Bedarf neu, damit der Text zur neuen Nummer passt.
+
+## Etiketten drucken
+
+1. Wähle unter **Druckformat** deine Vorlage oder Normalpapier. Avery Zweckform 3490 ist voreingestellt. Für eine einzelne Kiste kannst du über deren QR-Code **Einzeletikett vorbereiten** wählen.
+2. Tippe im Raster auf das erste freie Feld oder trage die Anzahl unter **Felder freilassen** ein. Sind die ersten fünf Felder belegt, gib **5** ein. Der Druck beginnt bei Feld **6** und läuft zeilenweise von links nach rechts. Weitere Seiten beginnen bei Feld 1.
+3. Prüfe unten die ausgewählten Kisten und wähle **PDF erstellen**. Drucke bei **100 %** in tatsächlicher Größe. Lege für einen Probedruck auf Normalpapier den Ausdruck und den Etikettenbogen übereinander.
+
+**Favoriten** – Die Etikettenbögen sind nach Artikelnummer sortiert. Wähle ein Druckformat und tippe rechts daneben auf den Stern. Das Format steht jetzt oben unter **Favoriten**. Ein erneuter Tipp auf den Stern verschiebt es zurück. Die Favoriten werden in diesem Browser gespeichert.
+
+**Zum Ausschneiden** – Unter **Normalpapier** passen 27 Etiketten auf A4, 12 auf A5 und 4 auf A6. Jedes Etikett ist 60 × 30 mm groß. Nur die belegten Felder erhalten Schnittlinien. Du kannst die Linien unter **Maße anpassen** abschalten.
+
+**Andere Bögen** – Wähle **Eigenes Format** oder **Maße anpassen**. Gib Papierformat, Spalten, Zeilen und die Maße eines Etiketts an. Miss den Rand links und oben bis zum ersten Etikett. Trage bei den Abständen nur den Zwischenraum zwischen zwei Etiketten ein. Die App unterstützt rechteckige Raster mit bis zu 240 Feldern, Etiketten ab 16 × 16 mm und Papier bis 500 × 500 mm.
+
+Der Browser merkt sich die Vorlage und die zuletzt übernommenen eigenen Maße auf diesem Gerät. Bei einem Formatwechsel oder nach dem Neuladen beginnt der Druck wieder bei Feld 1.
+
+**Druckhinweis** – [Avery Zweckform](https://www.avery-zweckform.com/faq/produktservice-etiketten-auf-a4-bogen) und [HERMA](https://www.herma.de/buero-zuhause/service/lager-und-verarbeitungshinweise/) empfehlen nur einen Durchlauf pro Bogen. Beachte die Hinweise für deinen Drucker und dein Papier.
 
 ## Fotos für Gegenstände
 
@@ -29,6 +51,6 @@ Bei unterbrochener Verbindung kann eine Bestätigung fehlen, obwohl die Änderun
 
 Die App speichert Orte, Kisten, Gegenstände und Fotos in `/data/sortlist/inventory.sqlite3`. Sichere die App samt Daten über Home Assistant. Die separate Browser-Vorschau behält ihren eigenen Stand. Sortlist übernimmt daraus keine Beispieldaten oder lokalen Änderungen.
 
-Bei einem Update von 0.2.0 erweitert Sortlist die vorhandene Datenbank automatisch. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
+Beim ersten Start mit Lagerortkürzeln erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
 
 Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport.

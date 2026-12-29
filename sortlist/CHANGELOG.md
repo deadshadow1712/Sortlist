@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.4.0
+
+- Kistennummern richten sich nach dem Lagerort, etwa DK01 für „Dominik Keller“. Beim Verschieben zeigt Sortlist die neue Nummer vor dem Speichern an. Gedruckte QR-Codes bleiben gültig. Bitte vor dem Update die App und ihre Daten sichern.
+- Die Etikettenbögen sind nach Artikelnummer sortiert. Mit dem Stern neben dem Druckformat verschiebst du häufig genutzte Formate nach oben in die Gruppe „Favoriten“.
+- Unter „Druckformat“ gibt es A4, A5 und A6 zum Ausschneiden. Feine Schnittlinien markieren nur die gedruckten Etiketten. Bei eigenen Maßen lassen sich die Linien ein- und ausschalten.
+- Wähle aus 32 Vorlagen von Avery Zweckform und HERMA oder gib die Maße deines Bogens ein.
+- Tippe auf das erste freie Feld oder gib unter „Felder freilassen“ die Anzahl ein. Ab der zweiten Seite druckt Sortlist wieder ab Feld 1.
+- Auch bei einem Einzeletikett kannst du Format und Startfeld vor dem PDF-Download wählen.
+- Der Browser merkt sich das Format. Nach dem Neuladen beginnt der Druck wieder bei Feld 1.
+
 ## 0.3.0
 
 - Bei Gegenständen steht die Fotoauswahl direkt unter der Bezeichnung, auch in kleinen Fenstern.

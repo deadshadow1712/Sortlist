@@ -1,5 +1,5 @@
 import {ApiError, readInventory, writeInventory} from './api.js';
-import {buildLabels} from './labels.js';
+import {createPrintOptions} from './label-print.js';
 import icons from './lib/icons.js';
 import qr from './lib/encode.mjs';
 
@@ -7,16 +7,18 @@ const $=sel=>document.querySelector(sel);
 const E=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const I=(k,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.package}</svg>`;
 const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
+const printOptions=createPrintOptions({icon:I,modal,close});
+const selectedBoxes=()=>db.boxes.filter(b=>selection.has(b.id));
+const codeOrder=new Intl.Collator('de',{numeric:true});
 const D=$('#sheet');
 const viewer=$('#viewer');
-const id=n=>'K'+String(n).padStart(2,'0');
 let db=null, selection=new Set();
 let page='boxes',mode='grid',term='',where=0,kind='all',sort='number';
 let syncing=false, needsRead=false, pending=0, queue=Promise.resolve();
 let toastTimer,active=null,back=null,stopCam=null;
 const loc=b=>db.places.find(p=>p.id===b.loc)?.name||'Ohne Ort';
 const box=k=>db.boxes.find(b=>b.id===k);
-const title=b=>b.name||(b.items.length?'Kiste '+b.id:'Freie Kiste');
+const title=b=>b.name||(b.items.length?'Kiste '+b.code:'Freie Kiste');
 const chars=s=>(''+s).toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/g,'ss').replace(/[\W_]+/g,'');
 const match=(...v)=>chars(v.join(' ')).includes(chars(term.trim()));
 const howMany=n=>n===0?'Leer':n===1?'1 Eintrag':n+' Einträge';
@@ -28,6 +30,8 @@ function connectionIssue(message=''){
  el.querySelector('span').textContent=message;
 }
 function applyInventory(next){
+ // The display order also determines the order of the printed labels.
+ next.boxes.sort((a,b)=>codeOrder.compare(a.code,b.code));
  const ids=next.boxes.map(b=>b.id);
  if(!db||selection.size===db.boxes.length)selection=new Set(ids);
  else selection=new Set(ids.filter(k=>selection.has(k)));
@@ -150,12 +154,13 @@ function render(){
  <input id="q" type="search" autocomplete="off" placeholder="${isBox?(window.innerWidth<435?'Kisten und Inhalte':'Kisten und Inhalte durchsuchen'):'Gegenstände suchen'}" aria-label="Inventar durchsuchen" value="${E(term)}">${term?'':'<kbd>/</kbd>'}</label>
  <button class="outline filters ${filt?'on':''}" data-action="filter" aria-label="Filtern und sortieren">${I('sliders-horizontal',18)}<span>Filter</span></button>
  ${isBox?`<div class="switch" role="group" aria-label="Darstellung">${['grid','list'].map((m,i)=>`<button aria-label="${i?'Listenansicht':'Rasteransicht'}" aria-pressed="${mode===m}" data-action="mode" data-id="${m}">${I(i?'list':'layout-grid',20)}</button>`).join('')}</div>`:''}</div>`:''}
- ${isLabel?`<div class="paper"><div>${I('printer',23)}<div><b>Avery Zweckform 3490</b><small>A4 · 24 Etiketten · 70 × 36 mm</small></div></div><div><b id="num">${selection.size} ausgewählt</b><button class="link" data-action="selectall">${selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen'}</button></div></div>
- <p class="hint">Der Code bleibt gleich, wenn du den Inhalt änderst. Drucke den Bogen zuerst bei 100 % auf Normalpapier und teste ihn mit dem Sortlist-Scanner.</p>`:''}
-
+ ${isLabel?`<section class="paper" aria-label="Druckeinstellungen"></section>
+ <div class="label-selection"><b id="num">${selection.size} ausgewählt</b><button class="link" data-action="selectall">${selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen'}</button></div>
+ <p class="label-tip">Drucke bei 100 % ohne Seitenanpassung. Prüfe die Position zuerst auf Normalpapier.</p>`:''}
  <div id="results"></div>
  <footer><button data-action="about">${I('info',15)} Über Sortlist</button><span>Gemeinsames Inventar</span></footer>
  </div>`;
+ if(isLabel)printOptions.mount($('.paper'),selectedBoxes(),$('#main [data-action=pdf]'));
  results();
 }
 function visual(b,s=''){
@@ -166,11 +171,11 @@ function visual(b,s=''){
 function card(b){
  let matches=term.trim()?b.items.filter(a=>match(a.name,a.note)).map(a=>a.name):[];
  return `<article class="card">
- <button class="tile" data-action="box" data-id="${b.id}" aria-label="${b.id} ${E(title(b))} öffnen">
- ${visual(b)}<span class="code">${b.id}</span>
+ <button class="tile" data-action="box" data-id="${b.id}" aria-label="${b.code} ${E(title(b))} öffnen">
+ ${visual(b)}<span class="code">${b.code}</span>
  <div class="caption"><strong>${E(title(b))}</strong><div class="sub">${I('map-pin',16)}<span>${E(loc(b))}</span><em>·</em>${howMany(b.items.length)}</div>
  ${matches.length?`<div class="match">${I('search',14)}${E(matches[0])}${matches.length>1?' u. a.':''}</div>`:''}</div>
- </button><button class="qrbtn" data-action="qr" data-id="${b.id}" aria-label="QR-Code ${b.id}" title="QR-Code anzeigen">${I('qr-code',19)}</button>
+ </button><button class="qrbtn" data-action="qr" data-id="${b.id}" aria-label="QR-Code ${b.code}" title="QR-Code anzeigen">${I('qr-code',19)}</button>
  </article>`
 }
 function results(){
@@ -179,26 +184,26 @@ function results(){
  let list=db.boxes.filter(b=>!where||where===b.loc);
  if(sort==='name')list.sort((a,b)=>title(a).localeCompare(title(b),'de'));
  if(page==='boxes'){
-  const filtered=list.filter(b=>(kind==='all'||(kind==='full')===!!b.items.length)&&(match(b.id,b.name,loc(b),title(b))||b.items.some(a=>match(a.name,a.note))));
+  const filtered=list.filter(b=>(kind==='all'||(kind==='full')===!!b.items.length)&&(match(b.code,b.name,loc(b),title(b))||b.items.some(a=>match(a.name,a.note))));
   if(filtered.length)html=`<div class="tiles ${mode}">${filtered.map(card).join('')}</div>`;
  } else if(page==='items'){
-  const items=list.flatMap(b=>b.items.filter(a=>match(b.id,b.name,a.name,a.note,loc(b))&&(kind==='all'||(kind==='counted')===(a.n!=null))).map(a=>[b,a]));
+  const items=list.flatMap(b=>b.items.filter(a=>match(b.code,b.name,a.name,a.note,loc(b))&&(kind==='all'||(kind==='counted')===(a.n!=null))).map(a=>[b,a]));
   if(sort==='name')items.sort((a,b)=>a[1].name.localeCompare(b[1].name,'de'));
   if(items.length)html=`<div class="rows">${items.map(([b,a])=>row(b,a,true)).join('')}</div>`;
  } else if(page==='places'){
   html=`<div class="locations">${db.places.map(p=>{
     const bs=db.boxes.filter(b=>b.loc===p.id);
-    return `<section class="location"><div class="inline"><div class="lead">${I('warehouse',24)}<div><h2>${E(p.name)}</h2><small>${count(bs.length)} · ${howMany(bs.flatMap(b=>b.items).length)}</small></div></div><button class="icon" data-action="place" data-id="${p.id}" aria-label="Ort bearbeiten">${I('pencil',18)}</button></div>
-    <div class="tags">${bs.map(b=>`<button data-action="box" data-id="${b.id}" title="${E(title(b))}">${b.id}</button>`).join('')}</div>
+    return `<section class="location"><div class="inline"><div class="lead">${I('warehouse',24)}<div><h2>${E(p.name)}</h2><small>${p.prefix} · ${count(bs.length)} · ${howMany(bs.flatMap(b=>b.items).length)}</small></div></div><button class="icon" data-action="place" data-id="${p.id}" aria-label="Ort bearbeiten">${I('pencil',18)}</button></div>
+    <div class="tags">${bs.map(b=>`<button data-action="box" data-id="${b.id}" title="${E(title(b))}">${b.code}</button>`).join('')}</div>
     <button class="outline" data-action="byplace" data-id="${p.id}">Kisten anzeigen</button></section>`}).join('')}</div>`;
  } else {
-  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b.id)}<div><strong>${b.id}</strong><small>${E(title(b))}</small></div></label>`).join('')}</div>`
+  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b)}<div><strong>${b.code}</strong><small>${E(title(b))}</small></div></label>`).join('')}</div>`
  }
  const filtersActive=term.trim()||where||kind!=='all';
  el.innerHTML=(where&&page!=='places'&&page!=='print'?`<button class="chip" data-action="clear">${I('map-pin',15)}${E(db.places.find(l=>l.id===where)?.name)}${I('x',15)}</button>`:'')+(html||`<div class="nothing">${I('package-search',40)}<h2>${filtersActive?'Keine Treffer':'Noch keine Einträge'}</h2><button class="link" data-action="${filtersActive?'clear':page==='items'?'newitem':'newbox'}">${filtersActive?'Suche und Filter zurücksetzen':page==='items'?'Gegenstand hinzufügen':'Kiste anlegen'}</button></div>`);
 }
 function row(b,a,all=false){
- const extra=all?[b.id,title(b),loc(b)].join(' · '):a.note;
+ const extra=all?[b.code,title(b),loc(b)].join(' · '):a.note;
  const hasPhoto=typeof a.img==='string';
  const preview=hasPhoto?`<button type="button" class="thumbnail" data-action="preview" data-id="${b.id}" data-key="${a.id}" aria-label="Foto von ${E(a.name)} vergrößern"><img loading="lazy" decoding="async" src="${E(a.thumb)}" alt=""></button>`:'';
  const fallback=all?visual(b,'mini'):`<span class="itemicon">${I(['usb','cable','cable','plug','wrench','cpu'][Number(b.img)]||'package',21)}</span>`;
@@ -208,10 +213,10 @@ function row(b,a,all=false){
  ${a.n==null?`<button class="uncounted" data-action="item" data-id="${b.id}" data-key="${a.id}" title="Menge optional">Ohne Menge</button>`:`<div class="step"><button aria-label="${E(a.name)} verringern" data-action="dec" data-id="${b.id}" data-key="${a.id}" ${a.n===0?'disabled':''}>${I('minus',16)}</button><button title="Menge eingeben" aria-label="${E(a.name)} ${a.n} Stück bearbeiten" data-action="item" data-id="${b.id}" data-key="${a.id}">${a.n}</button><button aria-label="${E(a.name)} erhöhen" data-action="inc" data-id="${b.id}" data-key="${a.id}" ${a.n>=99999?'disabled':''}>${I('plus',16)}</button></div>`}
  </div>`
 }
-function codeSvg(k){
- const q=qr(0,'Q');q.addData('sortlist:v1:'+k);q.make();let n=q.getModuleCount(),path='';
+function codeSvg(b){
+ const q=qr(0,'Q');q.addData('sortlist:v1:'+b.id);q.make();let n=q.getModuleCount(),path='';
  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))path+=`M${x} ${y}h1v1h-1z`;
- return `<svg role="img" aria-label="QR-Code für ${k}" viewBox="-4 -4 ${n+8} ${n+8}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${n+8}" height="${n+8}" fill="white"/><path d="${path}"/></svg>`;
+ return `<svg role="img" aria-label="QR-Code für ${b.code}" viewBox="-4 -4 ${n+8} ${n+8}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${n+8}" height="${n+8}" fill="white"/><path d="${path}"/></svg>`;
 }
 function modal(title,inner,goBack=null){
  if(stopCam)stopCam();
@@ -226,7 +231,7 @@ function detail(k,preserve=false){
  const b=box(k);if(!b)return;
  const scroll=preserve?D.scrollTop:0;
  active=k;
- modal('Kiste '+k,`
+ modal('Kiste '+b.code,`
  <div class="hero">${visual(b,'medium')}<div><h3>${E(title(b))}</h3><div class="sub">${I('map-pin',16)}${E(loc(b))}</div></div></div>
  <div class="pair"><button data-action="editbox" data-id="${k}" class="outline">${I('pencil',17)}Bearbeiten</button><button data-action="qr" data-id="${k}" class="outline">${I('qr-code',18)}QR-Code</button></div>
  <div class="sect"><h3>Inhalt <span>${b.items.length}</span></h3></div>
@@ -236,8 +241,8 @@ function detail(k,preserve=false){
 }
 function showCode(k){
  const b=box(k);
- modal('QR-Code',`<div class="qrbig">${codeSvg(k)}<h3>${k} · ${E(title(b))}</h3><p class="hint">Mit dem Sortlist-Scanner öffnen. Wenn sich der Inhalt ändert, bleibt der Code gültig.</p></div>
- <button class="primary wide" data-action="pdf" data-id="${k}">${I('printer')}Einzeletikett als PDF</button>
+ modal('QR-Code',`<div class="qrbig">${codeSvg(b)}<h3>${b.code} · ${E(title(b))}</h3><p class="hint">Mit dem Sortlist-Scanner öffnen. Der QR-Code bleibt auch bei einem Lagerortwechsel gültig.</p></div>
+ <button class="primary wide" data-action="singlepdf" data-id="${k}">${I('printer')}Einzeletikett vorbereiten</button>
  <button data-action="page" data-id="print" class="link wide">Zum Etikettenbogen</button>`,active?()=>detail(k):null)
 }
 function select(name,choices,val){return `<div class="select"><select name="${name}">${choices.map(([v,t])=>`<option value="${E(v)}" ${String(v)===String(val)?'selected':''}>${E(t)}</option>`).join('')}</select>${I('chevron-down',17)}</div>`}
@@ -336,14 +341,25 @@ function photoField(item=false){
 
 function boxForm(k){
  const orig=box(k),b=orig||{id:null,name:'',loc:where||db.places[0].id,img:-1};
- modal(orig?k+' bearbeiten':'Neue Kiste',`<form id="boxform">
+ modal(orig?b.code+' bearbeiten':'Neue Kiste',`<form id="boxform">
  ${field('name','Name',b.name,'z. B. Audiokabel','maxlength="55"')}
  <label>Lagerort${select('loc',byLoc(),b.loc)}</label>
+ <div class="number-preview" role="status"></div>
  ${photoField()}
  ${submit(orig?'Speichern':'Kiste anlegen')}
  ${orig&&!b.items.length?`<button type="button" class="link danger" data-action="delbox" data-id="${k}">Leere Kiste löschen</button>`:''}
  </form>`,orig?()=>detail(k):null);
  const form=$('#boxform');
+ const preview=form.querySelector('.number-preview');
+ const showNumber=()=>{
+   const place=db.places.find(p=>p.id===Number(form.elements.loc.value));
+   const moving=orig&&place.id!==b.loc;
+   preview.textContent=moving
+     ? b.code+' → '+place.next_code+' · Der QR-Code bleibt gültig.'
+     : 'Kistennummer · '+(orig?b.code:place.next_code);
+ };
+ form.elements.loc.onchange=showNumber;
+ showNumber();
  const photo=photoEditor(form,b.img);
  form.onsubmit=e=>{
    e.preventDefault();
@@ -365,7 +381,7 @@ function itemForm(k,itemId){
  modal(a?'Gegenstand bearbeiten':'Neuer Gegenstand',`<form id="itemform">
  ${field('name','Bezeichnung',a?.name,'z. B. HDMI-Kabel','required maxlength="100"')}
  ${photoField(true)}
- <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.id+' · '+title(v)]),b.id)}</label>
+ <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.code+' · '+title(v)]),b.id)}</label>
  ${field('qty','Stückzahl (optional)',a?.n??'','Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
  ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
@@ -381,7 +397,7 @@ function itemForm(k,itemId){
    const data={...fields,box:target.id,...photo()};
    write(a?'PUT':'POST',a?'items/'+a.id:'items',data,a,()=>{
      if(active||!a||target!==b)detail(target.id);
-     else{close();toast('Gespeichert in '+target.id)}
+     else{close();toast('Gespeichert in '+target.code)}
    });
  };
 }
@@ -390,6 +406,7 @@ function placeForm(n){
  const del=p&&!db.boxes.some(b=>b.loc===p.id)&&db.places.length>1;
  modal(p?'Lagerort bearbeiten':'Neuer Lagerort',`<form id="placeform">
  ${field('name','Bezeichnung',p?.name,'z. B. Arbeitszimmer','required maxlength="45"')}
+ <div class="number-preview">${p?'Aktuelles Kürzel · '+p.prefix+'. Bei einem neuen Kürzel ändern sich die Kistennummern.':'Kürzel aus dem ersten und letzten Wort, z. B. Dominik Keller → DK01.'}</div>
  ${submit(p?'Speichern':'Lagerort anlegen')}${del?'<button type="button" class="link danger" data-action="delplace" data-id="'+n+'">Ort löschen</button>':''}</form>`);
  $('#placeform').onsubmit=e=>{
   e.preventDefault();const name=String(new FormData(e.target).get('name')).trim();
@@ -430,18 +447,22 @@ function scan(){
  modal('Kiste scannen',`<div class="camera"><video playsinline muted></video><div id="cammsg">${I('scan-qr-code',59)}<button class="primary" data-action="startcam">${I('camera',19)}Kamera starten</button></div></div>
  <label class="outline wide upload">${I('image',19)}QR-Code aus Foto lesen<input type="file" accept="image/*" class="hide" id="loadqr"></label>
  <div class="separator">oder</div>
- <form id="manual"><label>Kistennummer</label><div class="inline"><input name="number" aria-label="Kistennummer" placeholder="z. B. K02" maxlength="10" autocapitalize="characters" required><button class="primary" type="submit">Öffnen</button></div></form>`);
+ <form id="manual"><label>Kistennummer</label><div class="inline"><input name="number" aria-label="Kistennummer" placeholder="z. B. DK01" maxlength="18" autocapitalize="characters" required><button class="primary" type="submit">Öffnen</button></div></form>`);
  const video=D.querySelector('video');
  let stream,timeout,cancelled=false;
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
  const stop=()=>{stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;clearTimeout(timeout)};
  stopCam=()=>{cancelled=true;stop();stopCam=null};
  function openCode(payload,manual=false){
-  if(!manual&&!/^sortlist:v1:K[0-9]+$/i.test(payload.trim())){fail('Das ist kein Sortlist-Code. Scanne ein Kistenetikett oder gib die Nummer ein.');return false}
-  const m=/^(?:sortlist:v1:)?K?0*(\d{1,5})$/i.exec(payload.trim());
-  const k=m?id(Number(m[1])):null;
-  if(!k||!box(k)){fail('Keine passende Kiste gefunden. Prüfe den Code oder gib die Nummer ein.');return false}
-  detail(k);return true;
+  // A QR payload always references the permanent ID. Typed numbers refer to the current label.
+  const raw=payload.trim().toUpperCase();
+  const qrId=/^SORTLIST:V1:(K\d{2,5})$/.exec(raw);
+  if(!manual&&!qrId){fail('Das ist kein Sortlist-Code. Scanne ein Kistenetikett oder gib die Nummer ein.');return false}
+  const m=/^([A-Z]*)\s*0*(\d{1,10})$/.exec(raw);
+  const code=m&&(m[1]||'K')+m[2].padStart(2,'0');
+  const found=qrId?box(qrId[1]):db.boxes.find(b=>b.code===code);
+  if(!found){fail('Keine passende Kiste gefunden. Prüfe den Code oder gib die Nummer ein.');return false}
+  detail(found.id);return true;
  }
  $('#manual').onsubmit=e=>{e.preventDefault();openCode(e.target.elements.number.value,true)};
  $('#loadqr').onchange=async e=>{
@@ -506,7 +527,7 @@ document.addEventListener('click',async e=>{
    });
    break;
   case 'delitem':
-   confirmDialog('Gegenstand löschen?',a.name+' aus '+k+' entfernen?','Löschen',()=>{
+   confirmDialog('Gegenstand löschen?',a.name+' aus '+b.code+' entfernen?','Löschen',()=>{
      write('DELETE','items/'+a.id,undefined,a,()=>{
        if(active)detail(k);
        else{close();toast('Gegenstand entfernt')}
@@ -514,7 +535,7 @@ document.addEventListener('click',async e=>{
    },()=>itemForm(k,a.id));break;
   case 'delbox':
    if(b.items.length)return;
-   confirmDialog(k+' löschen?','Der QR-Code für '+k+' verliert damit seine Funktion.','Löschen',()=>{
+   confirmDialog(b.code+' löschen?','Der QR-Code für '+b.code+' verliert damit seine Funktion.','Löschen',()=>{
      write('DELETE','boxes/'+k,undefined,b,()=>{close();toast('Kiste gelöscht')});
    },()=>boxForm(k));break;
   case 'delplace':{
@@ -525,14 +546,17 @@ document.addEventListener('click',async e=>{
    },()=>placeForm(place.id));break;
   }
   case 'scan':scan();break;
-  case 'selectall':selection=new Set(selection.size===db.boxes.length?[]:db.boxes.map(b=>b.id));render();break;
+  case 'selectall':
+   selection=new Set(selection.size===db.boxes.length?[]:db.boxes.map(b=>b.id));
+   document.querySelectorAll('[data-label]').forEach(input=>input.checked=selection.has(input.dataset.label));
+   updateLabelSelection();break;
+  case 'singlepdf':selection=new Set([k]);toPage('print');break;
   case 'pdf':{
-   const codes=k?[k]:db.boxes.filter(b=>selection.has(b.id)).map(b=>b.id);
-   if(!codes.length)return;
+   if(page!=='print'||!selection.size||btn.disabled)return;
    try{
-    const blob=buildLabels(codes);
+    const {blob,filename}=printOptions.pdf();
     const link=document.createElement('a');const url=URL.createObjectURL(blob);
-    link.href=url;link.download='Sortlist-3490-'+(k||'Kisten')+'.pdf';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),90000);
+    link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),90000);
    }catch{fail('PDF konnte nicht erstellt werden.')}
    break;
   }
@@ -541,10 +565,13 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',e=>{
  const k=e.target.dataset.label;if(!k)return;
  if(e.target.checked)selection.add(k);else selection.delete(k);
+ updateLabelSelection();
+});
+function updateLabelSelection(){
  $('#num').textContent=selection.size+' ausgewählt';
  $('[data-action=selectall]').textContent=selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen';
- $('#main [data-action=pdf]').disabled=!selection.size;
-});
+ printOptions.update(selectedBoxes());
+}
 document.addEventListener('input',e=>{if(e.target.id==='q'){term=e.target.value;results()}});
 document.addEventListener('submit',e=>{
  if(e.target.id!=='filters')return;e.preventDefault();
