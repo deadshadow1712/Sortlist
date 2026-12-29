@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildLabels } from '../sortlist/www/labels.js'
+import { buildLabels, validateLayout } from '../sortlist/www/labels.js'
+import { formats } from '../sortlist/www/formats.js'
 import jsQR from '../sortlist/www/lib/jsQR.js'
 
 // Rasterize the actual PDF rectangles, with a four-module quiet zone.
@@ -35,4 +36,68 @@ test('Avery 3490 verteilt 25 Kisten auf zwei A4-Seiten mit lesbaren QR-Codes', a
 test('Leere Auswahl und ungültige Kistenkennung werden abgewiesen', () => {
   assert.throws(() => buildLabels([]), /Keine Kisten/)
   assert.throws(() => buildLabels(['K01)']), /Ungültige Kistenkennung/)
+})
+
+const mm = points => Number(points) * 25.4 / 72
+const near = (a, b) => assert.ok(Math.abs(a - b) < 0.001, `${a} mm statt ${b} mm`)
+const custom = {
+  paperWidth: 162.8, paperHeight: 88.8, columns: 2, rows: 2,
+  width: 70, height: 36, left: 6.75, top: 8.5, gapX: 3.5, gapY: 5.75
+}
+
+test('Start im letzten Feld, volle Folgeseite und Rest mit eigenen Rändern und Abständen', async () => {
+  const ids = ['K01', 'K02', 'K03', 'K04', 'K05', 'K06']
+  const pdf = await buildLabels(ids, custom, 3).text()
+  assert.match(pdf, /\/PrintScaling \/None/)
+  const sheets = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+  assert.equal(sheets.length, 3)
+  for (const [, w, h] of sheets) {
+    near(mm(w), custom.paperWidth)
+    near(mm(h), custom.paperHeight)
+  }
+  const pages = [...pdf.matchAll(/^stream\n([\s\S]*?)endstream/gm)].map(m => m[1])
+  assert.deepEqual(pages.map(page => [...page.matchAll(/\((K\d+)\) Tj/g)].map(m => m[1])),
+    [['K01'], ['K02', 'K03', 'K04', 'K05'], ['K06']])
+  // Bottom-left QR corners, 7 mm inside each slot.
+  const expected = [[87.25, 9.55], [13.75, 51.3], [87.25, 51.3], [13.75, 9.55], [87.25, 9.55], [13.75, 51.3]]
+  const positions = [...pdf.matchAll(/([\d.]+) ([\d.]+) cm\n/g)]
+  assert.equal(positions.length, expected.length)
+  positions.forEach(([, x, y], i) => {
+    near(mm(x), expected[i][0])
+    near(mm(y), expected[i][1])
+  })
+  assert.equal((await buildLabels(ids.slice(0, 5), custom, 3).text()).match(/\/MediaBox/g).length, 2)
+})
+
+test('Alle Vorlagen, schmale und kleine Etiketten lassen QR-Rand und Platz für die Kennung', async () => {
+  const sizes = [...formats, ...[[16, 16], [16, 80], [25.6, 16], [100, 16]].map(([width, height]) =>
+    ({ paperWidth: width, paperHeight: height, width, height, rows: 1, columns: 1, gapX: 0, gapY: 0, top: 0, left: 0 }))]
+  for (const layout of sizes) {
+    const pdf = await buildLabels(['K99999'], layout).text()
+    const [, step, x, y, path] = pdf.match(/([\d.]+) ([\d.]+) ([\d.]+) cm\n([\s\S]*?)\nf\nQ/)
+    const [, font, tx, ty] = pdf.match(/\/F1 ([\d.]+) Tf\n0 Tc\n1 0 0 1 ([\d.]+) ([\d.]+) Tm\n\(K99999\) Tj/)
+    const { left, top, paperHeight, width, height } = layout
+    const bottom = paperHeight - top - height
+    const qrRight = mm(x) + 29 * mm(step) // 25 dark modules + 4 clear
+    assert.ok(mm(x) - 4 * mm(step) >= left && qrRight <= left + width)
+    assert.ok(mm(y) - 4 * mm(step) >= bottom && mm(y) + 29 * mm(step) <= bottom + height)
+    assert.ok(mm(tx) >= left && mm(tx) + 3.51 * mm(font) <= left + width)
+    assert.ok(mm(ty) >= bottom && mm(ty) + 0.73 * mm(font) <= bottom + height)
+    assert.ok(mm(tx) >= qrRight || mm(ty) + 0.73 * mm(font) <= mm(y) - 4 * mm(step))
+    assert.equal(readQR(path), 'sortlist:v1:K99999')
+  }
+})
+
+test('Ungültige Maße, überstehende Felder und ungeeignete Startpositionen werden abgewiesen', () => {
+  for (const changes of [
+    { rows: 0 }, { columns: 1.5 }, { rows: 241 }, { paperWidth: 501 }, { paperHeight: NaN },
+    { width: '70' }, { height: 15 }, { left: -1 }, { top: Infinity }, { gapY: -1 }, { gapX: undefined }
+  ]) {
+    assert.throws(() => validateLayout({ ...custom, ...changes }))
+  }
+  assert.throws(() => buildLabels(['K01'], { ...custom, gapX: 20 }), /rechten Papierrand/)
+  assert.throws(() => buildLabels(['K01'], { ...custom, top: 12 }), /unteren Papierrand/)
+  for (const skip of [-1, 0.5, 4, '1', null, NaN]) {
+    assert.throws(() => buildLabels(['K01'], custom, skip), /Startfeld/)
+  }
 })

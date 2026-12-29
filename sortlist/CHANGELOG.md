@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.4.0
+
+- Wähle aus 32 Vorlagen von Avery Zweckform und HERMA oder gib die Maße deines Bogens ein.
+- Tippe auf das erste freie Feld oder gib unter „Felder freilassen“ die Anzahl ein. Ab der zweiten Seite druckt Sortlist wieder ab Feld 1.
+- Auch bei einem Einzeletikett kannst du Format und Startfeld vor dem PDF-Download wählen.
+- Der Browser merkt sich das Format. Nach dem Neuladen beginnt der Druck wieder bei Feld 1.
+
 ## 0.3.0
 
 - Bei Gegenständen steht die Fotoauswahl direkt unter der Bezeichnung, auch in kleinen Fenstern.

@@ -125,7 +125,7 @@ def place_key(conn, name, exclude_id=None):
 
 def create_app(db_path: Path, *, ingress: bool = True):
     db.initialize(db_path)
-    app = FastAPI(title="Sortlist", version="0.3.0", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.4.0", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False)
 
     @app.middleware("http")
