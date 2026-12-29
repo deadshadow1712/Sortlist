@@ -2,7 +2,7 @@
 
 Kisten und Gegenstände finden, Stückzahlen ändern und QR-Etiketten drucken. Die erste Datenbank enthält die zehn leeren Kisten K01 bis K10 im Keller.
 
-**Version 0.4.0** bietet 32 Etikettenvorlagen von Avery Zweckform und HERMA. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
+**Version 0.4.0** bietet 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie Schnittlinien für Normalpapier in A4, A5 und A6. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
 
 Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfläche nutzt die [HTTP-Schnittstelle](API.md) von FastAPI. Geöffnete Übersichten und Kisten prüfen alle fünf Sekunden, ob sich etwas geändert hat.
 

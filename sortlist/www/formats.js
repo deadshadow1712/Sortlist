@@ -1,11 +1,19 @@
-// All dimensions are millimetres. Rectangular A4 sheets with continuous cuts
-// are centred unless a different origin or a gap is supplied.
-function a4(id, name, columns, rows, width, height, gapX = 0, gapY = 0) {
-  const left = (210 - columns * width - (columns - 1) * gapX) / 2
-  const top = (297 - rows * height - (rows - 1) * gapY) / 2
-  return {id, name, columns, rows, width, height, paperWidth: 210, paperHeight: 297,
+export const paperSizes = {A4:[210,297], A5:[148,210], A6:[105,148], 'US Letter':[215.9,279.4]}
+
+// All dimensions are millimetres. Centre the grid unless a template overrides it.
+function sheet(paper, id, name, columns, rows, width, height, gapX = 0, gapY = 0) {
+  const [paperWidth, paperHeight] = paperSizes[paper]
+  const left = (paperWidth - columns * width - (columns - 1) * gapX) / 2
+  const top = (paperHeight - rows * height - (rows - 1) * gapY) / 2
+  return {id, name, columns, rows, width, height, paperWidth, paperHeight,
     gapX, gapY, left: +left.toFixed(3), top: +top.toFixed(3)}
 }
+
+const a4 = (...values) => sheet('A4', ...values)
+const plain = (paper, columns, rows) => ({
+  ...sheet(paper, paper, paper + ' · Zum Ausschneiden', columns, rows, 60, 30),
+  cutLines: true
+})
 
 // Manufacturer sizes: https://www.avery-zweckform.com/produkt/universal-etiketten-3490
 // The final number in the product URL identifies each sheet below.
@@ -45,4 +53,7 @@ export const formats = [
   a4('4658', 'HERMA 4658', 2, 1, 105, 297),
   a4('4664', 'HERMA 4664', 1, 3, 210, 99),
   {...a4('4677', 'HERMA 4677', 3, 7, 63.5, 38.1, 3), left: 6.8, top: 15.5},
+  plain('A4', 3, 9),
+  plain('A5', 2, 6),
+  plain('A6', 1, 4),
 ]

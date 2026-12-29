@@ -44,7 +44,13 @@ function label(code, index, layout) {
   symbol.make()
   const n = symbol.getModuleCount()
   const scale = pt((stacked ? 20 : 22) * unit / n)
-  const commands = ['q', '0 g', scale + ' 0 0 ' + scale + ' ' + pt(x) + ' ' + pt(y) + ' cm']
+  const commands = ['q']
+  // Draw only the occupied rectangles, in page coordinates before scaling the QR.
+  if (layout.cutLines) {
+    commands.push('0.68 G', '0.35 w',
+      [pt(cx - width / 2), pt(cy - height / 2), pt(width), pt(height), 're S'].join(' '))
+  }
+  commands.push('0 g', scale + ' 0 0 ' + scale + ' ' + pt(x) + ' ' + pt(y) + ' cm')
   for (let row = 0; row < n; row++) {
     for (let col = 0; col < n;) {
       if (!symbol.isDark(row, col)) {

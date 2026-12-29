@@ -13,9 +13,11 @@ Jeder QR-Code enthält eine dauerhafte Kistennummer. Beim Umbenennen oder Versch
 
 ## Etiketten drucken
 
-1. Wähle unter **Etikettenbogen** die Nummer deiner Vorlage. Avery Zweckform 3490 ist voreingestellt. Für eine einzelne Kiste kannst du über deren QR-Code **Einzeletikett vorbereiten** wählen.
+1. Wähle unter **Druckformat** deine Vorlage oder Normalpapier. Avery Zweckform 3490 ist voreingestellt. Für eine einzelne Kiste kannst du über deren QR-Code **Einzeletikett vorbereiten** wählen.
 2. Tippe im Raster auf das erste freie Feld oder trage die Anzahl unter **Felder freilassen** ein. Sind die ersten fünf Felder belegt, gib **5** ein. Der Druck beginnt bei Feld **6** und läuft zeilenweise von links nach rechts. Weitere Seiten beginnen bei Feld 1.
 3. Prüfe unten die ausgewählten Kisten und wähle **PDF erstellen**. Drucke bei **100 %** in tatsächlicher Größe. Lege für einen Probedruck auf Normalpapier den Ausdruck und den Etikettenbogen übereinander.
+
+**Zum Ausschneiden** – Unter **Normalpapier** passen 27 Etiketten auf A4, 12 auf A5 und 4 auf A6. Jedes Etikett ist 60 × 30 mm groß. Nur die belegten Felder erhalten Schnittlinien. Du kannst die Linien unter **Maße anpassen** abschalten.
 
 **Andere Bögen** – Wähle **Eigenes Format** oder **Maße anpassen**. Gib Papierformat, Spalten, Zeilen und die Maße eines Etiketts an. Miss den Rand links und oben bis zum ersten Etikett. Trage bei den Abständen nur den Zwischenraum zwischen zwei Etiketten ein. Die App unterstützt rechteckige Raster mit bis zu 240 Feldern, Etiketten ab 16 × 16 mm und Papier bis 500 × 500 mm.
 
