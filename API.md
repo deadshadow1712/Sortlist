@@ -1,4 +1,4 @@
-# Sortlist-API · 0.2.0
+# Sortlist-API · 0.3.0
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
@@ -23,7 +23,18 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` und dem aktualisierten `in
 
 - `box` ist die Kistennummer wie `K02`. `loc` ist die numerische ID des Lagerorts.
 - `n` ist eine ganze Zahl von 0 bis 99999 oder `null` für einen Eintrag ohne Mengenzählung. Der Endpunkt `adjust` erlaubt nur +1 oder −1 und addiert direkt zum letzten gespeicherten Wert.
-- `img` ist beim Lesen ein relativer Pfad zum Foto oder −1. Ein Foto ist über `GET ./api/boxes/K02/photo` abrufbar. Beim Schreiben übergibst du eine JPEG-Daten-URL mit höchstens 1024 Pixeln je Seite. Lass `img` bei unverändertem Bild weg. Der Wert −1 löscht das Foto.
+
+## Fotos
+
+Jede Kiste und jeder Gegenstand kann ein Foto haben. `img` enthält den relativen Pfad zum JPEG. Gegenstände haben zusätzlich `thumb` für eine Vorschau mit maximal 160 Pixeln je Seite. Ohne Foto steht in diesen Feldern `-1`. Verwende die gelieferten Pfade inklusive Versionsparameter, damit ein neues Foto beim nächsten Abruf erscheint.
+
+| Bild | Beispiel |
+| --- | --- |
+| Kistenfoto | `GET ./api/boxes/K02/photo?v=3` |
+| Gegenstand | `GET ./api/items/1/photo?v=7` |
+| Vorschau | `GET ./api/items/1/photo?v=7&thumbnail=1` |
+
+Beim Anlegen und Bearbeiten kannst du unter `img` eine JPEG-Daten-URL (`data:image/jpeg;base64,…`) mit höchstens 1024 Pixeln je Seite senden. Das Limit von 1 MiB gilt für die gesamte JSON-Anfrage. Der Server berücksichtigt die Bildausrichtung, entfernt Metadaten und erzeugt die Vorschau. Sende `thumb` nie mit. Lass `img` beim Bearbeiten weg, um das Foto beizubehalten. Mit `"img": -1` entfernst du es. Beim Löschen eines Gegenstands werden sein Foto und die Vorschau mitgelöscht.
 
 ## Fehler behandeln
 

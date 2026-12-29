@@ -35,7 +35,20 @@ def initialize(path: Path):
                     statement = ""
             if statement.strip():
                 raise RuntimeError("Unvollständiges Datenbankschema")
-        elif version != 1:
+            version = 1
+        if version == 1:
+            # Keep large images out of the frequently updated quantity rows.
+            # The photo ID changes only when the image itself is replaced.
+            conn.execute("""
+                CREATE TABLE item_photos (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    item_id INTEGER NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+                    photo BLOB NOT NULL,
+                    thumb BLOB NOT NULL
+                )
+            """)
+            conn.execute("PRAGMA user_version = 2")
+        elif version != 2:
             raise RuntimeError(f"Unbekannte Sortlist-Datenbankversion {version}")
 
 
@@ -60,10 +73,16 @@ def snapshot(conn):
             "id": code, "name": row["name"], "loc": row["place_id"], "rev": row["rev"],
             "img": photo_url if row["has_photo"] else -1, "items": [],
         }
-    for row in conn.execute("SELECT id, box_id, name, quantity, note, rev FROM items ORDER BY id"):
+    for row in conn.execute("""
+        SELECT i.id, i.box_id, i.name, i.quantity, i.note, i.rev, p.id AS photo_id
+        FROM items AS i LEFT JOIN item_photos AS p ON p.item_id = i.id ORDER BY i.id
+    """):
+        photo_url = f"./api/items/{row['id']}/photo?v={row['photo_id']}"
         boxes[row["box_id"]]["items"].append({
             "id": row["id"], "name": row["name"], "note": row["note"],
             "n": row["quantity"], "rev": row["rev"],
+            "img": photo_url if row["photo_id"] else -1,
+            "thumb": photo_url + "&thumbnail=1" if row["photo_id"] else -1,
         })
     # AUTOINCREMENT prevents an old label from pointing to a different box.
     last = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'boxes'").fetchone()[0]

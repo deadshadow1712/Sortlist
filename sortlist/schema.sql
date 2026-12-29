@@ -1,3 +1,5 @@
+-- Base schema used by Sortlist 0.2.0. database.initialize() applies later
+-- migrations in the same transaction on both new and existing inventories.
 CREATE TABLE inventory (
     id INTEGER PRIMARY KEY CHECK(id = 1),
     version INTEGER NOT NULL

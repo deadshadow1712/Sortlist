@@ -2,8 +2,10 @@
 
 import base64
 import io
+import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
@@ -28,6 +30,12 @@ def item_in(state, box, key):
 
 def match(record):
     return {"If-Match": f'"{record["rev"]}"'}
+
+
+def jpeg(size=(4, 3), **options):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, "teal").save(buffer, "JPEG", **options)
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
 class InventoryTests(unittest.TestCase):
@@ -152,11 +160,8 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(item_in(state, "K01", key)["n"], 13)
 
     def test_box_photos_are_separate_and_survive_renaming(self):
-        image = io.BytesIO()
-        Image.new("RGB", (4, 3), "teal").save(image, format="JPEG")
-        data = "data:image/jpeg;base64," + base64.b64encode(image.getvalue()).decode()
         props = {"name": "Kabel", "loc": 1}
-        key, state = self.write("POST", "boxes", {**props, "img": data})
+        key, state = self.write("POST", "boxes", {**props, "img": jpeg()})
         record = find(state["boxes"], key)
         self.assertNotIn("base64", str(state))
         path = f"boxes/{key}"
@@ -170,11 +175,93 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(find(cleared["boxes"], key)["img"], -1)
         self.assertEqual(self.client.get(record["img"]).status_code, 404)
 
+    def test_upgrade_from_020_preserves_inventory_and_allows_adding_a_photo(self):
+        path = self.path.with_name("legacy.sqlite")
+        baseline = Path(__file__).resolve().parents[1] / "sortlist" / "schema.sql"
+        box_photo = base64.b64decode(jpeg().split(",")[1])
+        with closing(sqlite3.connect(path)) as conn:
+            conn.executescript(baseline.read_text(encoding="utf-8"))
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+            conn.execute("UPDATE boxes SET name='Kabel', photo=? WHERE id=1", (box_photo,))
+            conn.execute("DELETE FROM boxes WHERE id=10")
+            conn.execute("INSERT INTO items(id,box_id,name,quantity,note,rev) "
+                         "VALUES (7,1,'HDMI-Kabel',3,'2 m',4)")
+            conn.execute("UPDATE inventory SET version=12")
+            conn.commit()
+        with TestClient(create_app(path), client=SUPERVISOR) as client:
+            migrated = self.read(client)
+            self.assertEqual((migrated["version"], migrated["last"], len(migrated["boxes"])), (12, 10, 9))
+            box = find(migrated["boxes"], "K01")
+            self.assertEqual((box["name"], box["loc"]), ("Kabel", 1))
+            self.assertEqual(client.get(box["img"]).content, box_photo)
+            item = item_in(migrated, "K01", 7)
+            self.assertEqual(item, {"id": 7, "name": "HDMI-Kabel", "n": 3, "note": "2 m",
+                                    "rev": 4, "img": -1, "thumb": -1})
+            saved = client.put("/api/items/7", json={**ITEM, "img": jpeg()}, headers=match(item))
+            self.assertEqual(saved.status_code, 200, saved.text)
+        with TestClient(create_app(path), client=SUPERVISOR) as reopened:
+            state = self.read(reopened)
+            self.assertEqual(state, saved.json()["inventory"])
+            self.assertEqual(reopened.get(item_in(state, "K01", 7)["img"]).status_code, 200)
+
+    def test_item_photo_and_thumbnail_are_oriented_private_and_stable(self):
+        exif = Image.Exif()
+        exif[274] = 6  # Clockwise quarter turn.
+        exif[315] = "Private author"
+        data = jpeg((640, 480), exif=exif, comment=b"Private comment")
+        key, state = self.write("POST", "items", {**ITEM, "img": data})
+        path = f"items/{key}"
+        original = item_in(state, "K01", key)
+        self.assertNotIn("base64", str(state))
+        with TestClient(self.app, client=("192.0.2.1", 4800)) as outsider:
+            for field, size in (("img", (480, 640)), ("thumb", (120, 160))):
+                url = original[field]
+                self.assertEqual(outsider.get(url).status_code, 403)
+                response = self.client.get(url)
+                self.assertEqual(response.headers["content-type"], "image/jpeg")
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                self.assertNotIn(b"Private", response.content)
+                with Image.open(io.BytesIO(response.content)) as image:
+                    self.assertEqual(image.size, size)
+                    self.assertFalse(image.getexif())
+        _, state = self.write("POST", path + "/adjust", {"delta": -1})
+        self.write("PUT", path, {**ITEM, "img": -1}, original, status=412)
+        current = item_in(state, "K01", key)
+        _, state = self.write("PUT", path, {**ITEM, "box": "K02", "n": 2}, current)
+        moved = item_in(state, "K02", key)
+        for field in ("img", "thumb"):
+            self.assertEqual(original[field], moved[field])
+            self.assertEqual(self.client.get(moved[field]).status_code, 200)
+
+    def test_item_photo_can_be_replaced_removed_and_deleted_with_item(self):
+        key, state = self.write("POST", "items", {**ITEM, "img": jpeg()})
+        original = item_in(state, "K01", key)
+        path = f"items/{key}"
+        _, state = self.write("PUT", path, {**ITEM, "img": jpeg((320, 160))}, original)
+        updated = item_in(state, "K01", key)
+        for field, size in (("img", (320, 160)), ("thumb", (160, 80))):
+            self.assertNotEqual(updated[field], original[field])
+            with Image.open(io.BytesIO(self.client.get(updated[field]).content)) as image:
+                self.assertEqual(image.size, size)
+        _, state = self.write("PUT", path, {**ITEM, "img": -1}, updated)
+        cleared = item_in(state, "K01", key)
+        for field in ("img", "thumb"):
+            self.assertEqual(cleared[field], -1)
+            self.assertEqual(self.client.get(updated[field]).status_code, 404)
+        _, state = self.write("PUT", path, {**ITEM, "img": jpeg()}, cleared)
+        restored = item_in(state, "K01", key)
+        self.write("DELETE", path, record=restored)
+        for field in ("img", "thumb"):
+            self.assertEqual(self.client.get(restored[field]).status_code, 404)
+
     def test_invalid_images_and_large_bodies_do_not_modify_the_database(self):
         initial = self.read()
-        for img in ["https://example.invalid", "data:image/jpeg;base64,YWJj", "broken", 1]:
+        for img in ["https://example.invalid", "data:image/jpeg;base64,YWJj", "broken", 1,
+                    jpeg((1025, 200))]:
             self.write("POST", "boxes", {"name": "Foto", "loc": 1, "img": img}, status=422)
+            self.write("POST", "items", {**ITEM, "img": img}, status=422)
         self.write("POST", "boxes", {"name": "Foto", "loc": 1, "img": "a" * 1048576}, status=413)
+        self.write("POST", "items", {**ITEM, "img": "a" * 1048576}, status=413)
         self.assertEqual(self.read(), initial)
 
     def test_conflict_for_one_record_does_not_block_independent_edits(self):
