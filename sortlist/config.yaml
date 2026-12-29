@@ -1,6 +1,6 @@
 name: Sortlist Test
 slug: sortlist
-version: "0.3.0-test.12"
+version: "0.3.0-test.16"
 description: Testumgebung für Sortlist 0.3.0 mit eigenem Inventar.
 url: https://github.com/deadshadow1712/Sortlist
 arch:
