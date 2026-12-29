@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import hashlib
 import io
 import re
 import sqlite3
@@ -133,22 +134,44 @@ def place_key(conn, name, exclude_id=None):
     return key
 
 
+def browser_headers():
+    # The test build rewrites the module versions. Only the shipped import map
+    # may run inline, with the exact whitespace the browser sees.
+    html = (WWW / "index.html").read_text(encoding="utf-8")
+    imports, = re.findall(r'<script type="importmap">(.*?)</script>', html, re.DOTALL)
+    digest = base64.b64encode(hashlib.sha256(imports.encode()).digest()).decode()
+    return {
+        "Content-Security-Policy": (
+            "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; "
+            f"script-src 'self' 'sha256-{digest}'; style-src 'self'; font-src 'self'; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'none'"
+        ),
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    }
+
+
 def create_app(db_path: Path, *, ingress: bool = True):
+    headers = browser_headers()
     db.initialize(db_path)
     app = FastAPI(title="Sortlist", version="0.5.0", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False)
 
-    @app.middleware("http")
-    async def guard(request: Request, call_next):
+    def reject_request(request: Request) -> Response | None:
         # Uvicorn runs with proxy_headers=False. Do not trust forwarded IP headers.
         allowed = {SUPERVISOR} if ingress else {"127.0.0.1", "::1"}
         if not request.client or request.client.host not in allowed:
             return Response(status_code=403)
         if not ingress and request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
             return Response(status_code=403)
+        # A sibling site is not the HA origin. Older clients may omit Fetch
+        # Metadata, so keep the JSON checks and do not enable CORS.
+        site = request.headers.get("sec-fetch-site")
+        if request.scope["path"].startswith("/api/") and site in {"same-site", "cross-site"}:
+            return Response(status_code=403)
         if request.method in {"POST", "PUT", "DELETE"}:
-            if request.headers.get("sec-fetch-site") == "cross-site":
-                return Response(status_code=403)
             mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
             if request.method != "DELETE" and mime != "application/json":
                 return JSONResponse({"detail": "JSON erwartet."}, status_code=415)
@@ -159,9 +182,16 @@ def create_app(db_path: Path, *, ingress: bool = True):
             if size and (len(size) > 10 or not size.isascii() or not size.isdigit()
                          or int(size) > MAX_BODY):
                 return JSONResponse({"detail": "Das Foto ist zu groß."}, status_code=413)
-        response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+        return None
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        response = reject_request(request)
+        if response is None:
+            response = await call_next(request)
+        response.headers.update(headers)
+        private = request.scope["path"].startswith("/api/") or response.status_code >= 400
+        response.headers["Cache-Control"] = "no-store" if private else "no-cache"
         return response
 
     @app.exception_handler(RequestValidationError)

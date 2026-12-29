@@ -1,6 +1,7 @@
 """HTTP integration tests against an isolated SQLite file per test."""
 
 import base64
+import hashlib
 import io
 import sqlite3
 import unittest
@@ -61,11 +62,46 @@ class InventoryTests(unittest.TestCase):
 
     def test_ingress_ignores_forwarded_address(self):
         with TestClient(self.app, client=("192.0.2.1", 4800)) as outsider:
-            headers = {"X-Forwarded-For": SUPERVISOR[0]}
-            self.assertEqual(outsider.get("/api/inventory", headers=headers).status_code, 403)
+            headers = {"X-Forwarded-For": SUPERVISOR[0], "X-Remote-User-Id": "test"}
+            for path in ("/", "/api/inventory", "/api/openapi.json", "/api/boxes/K01/photo"):
+                denied = outsider.get(path, headers=headers)
+                self.assertEqual(denied.status_code, 403)
+                self.assertEqual(denied.headers["cache-control"], "no-store")
             denied = outsider.post("/api/items", headers=headers, json=ITEM)
             self.assertEqual(denied.status_code, 403)
         self.assertFalse(find(self.read()["boxes"], "K01")["items"])
+
+    def test_api_is_for_the_current_origin(self):
+        initial = self.read()
+        for site in ("same-site", "cross-site"):
+            headers = {"Sec-Fetch-Site": site}
+            for method, path, body in (
+                ("GET", "inventory", None), ("GET", "boxes/K01/photo", None),
+                ("POST", "items", ITEM), ("PUT", "places/1", {"name": "Büro"}),
+                ("DELETE", "boxes/K02", None),
+            ):
+                response = self.client.request(method, "/api/" + path, json=body, headers=headers)
+                self.assertEqual(response.status_code, 403)
+                self.assertNotIn("access-control-allow-origin", response.headers)
+        self.assertEqual(initial, self.read())
+        saved = self.client.post("/api/items", json=ITEM, headers={"Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(saved.status_code, 200)
+
+    def test_browser_policy_permits_only_the_shipped_inline_module_map(self):
+        ui = self.client.get("/")
+        policy = ui.headers["content-security-policy"]
+        imports = ui.text.split('<script type="importmap">')[1].split('</script>')[0]
+        digest = base64.b64encode(hashlib.sha256(imports.encode()).digest()).decode()
+        self.assertIn(f"script-src 'self' 'sha256-{digest}'", policy)
+        self.assertNotIn("unsafe-", policy)
+        for rule in ("default-src 'none'", "frame-ancestors 'self'", "form-action 'none'",
+                     "base-uri 'none'", "connect-src 'self'"):
+            self.assertIn(rule, policy)
+        self.assertEqual(ui.headers["permissions-policy"], "camera=(self), microphone=(), geolocation=()")
+        for response in (ui, self.client.get("/api/inventory"), self.client.get("/api/items/1/photo")):
+            self.assertEqual(response.headers["referrer-policy"], "no-referrer")
+            self.assertEqual(response.headers["cross-origin-resource-policy"], "same-origin")
+            self.assertEqual(response.headers["x-content-type-options"], "nosniff")
 
     def test_initial_inventory_and_conditional_refresh(self):
         initial = self.read()
@@ -459,6 +495,4 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("/api/inventory", routes)
         self.assertEqual(self.client.get("/schema.sql").status_code, 404)
         self.assertEqual(self.client.get("/inventory.sqlite").status_code, 404)
-        headers = {"Sec-Fetch-Site": "cross-site"}
-        self.assertEqual(self.client.post("/api/items", headers=headers, json=ITEM).status_code, 403)
         self.assertEqual(self.client.post("/api/items", content="{}").status_code, 415)
