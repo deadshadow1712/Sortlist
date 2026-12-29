@@ -107,6 +107,33 @@ class LabelPrinting(unittest.TestCase):
         self.assertGreater(x, 105)
         self.assertLess(y, 148.5)
 
+    def test_cut_paper_on_phone(self):
+        page = self.open_labels(mobile=True)
+        paper = self.format.locator("optgroup[label=Normalpapier] option")
+        self.assertEqual(paper.evaluate_all("opts => opts.map(o => o.value)"), ["A4", "A5", "A6"])
+        for size, slots in [("A4", 27), ("A5", 12), ("A6", 4)]:
+            self.format.select_option(size)
+            expect(page.locator("#label-grid button")).to_have_count(slots)
+            expect(page.locator("#label-measures")).to_contain_text("60 × 30 mm")
+            page.locator('#label-grid [data-slot="1"]').tap()
+            expect(page.locator("#label-reuse")).to_be_hidden()
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        sheets = self.download_pages(page)
+        self.assertEqual([sheet.count(b" re S") for sheet in sheets], [3, 4, 3])
+        page.locator("#label-adjust").tap()
+        form = page.locator("#label-custom")
+        expect(form.locator('[name="size"]')).to_have_value("A6")
+        expect(form.locator('option[value="A3"]')).to_have_count(0)
+        lines = form.locator('[name="cutLines"]')
+        expect(lines).to_be_checked()
+        lines.uncheck()
+        form.locator("button[type=submit]").tap()
+        self.assertNotIn(b" re S", b"".join(self.download_pages(page)))
+        self.format.select_option("3490")
+        self.skip.fill("1")
+        expect(page.locator("#label-reuse")).to_be_visible()
+        self.assertNotIn(b" re S", b"".join(self.download_pages(page)))
+
     def test_custom_format_on_phone(self):
         page = self.open_labels(mobile=True)
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))

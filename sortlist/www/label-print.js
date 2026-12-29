@@ -1,8 +1,7 @@
-import { formats } from './formats.js'
-import { buildLabels, validateLayout } from './labels.js?v=0.4.0'
+import { formats, paperSizes as sizes } from './formats.js'
+import { buildLabels, validateLayout } from './labels.js'
 
 const preference = 'sortlist.label-paper.v1'
-const sizes = {A3:[297,420], A4:[210,297], A5:[148,210], A6:[105,148], 'US Letter':[215.9,279.4]}
 const fields = [
   ['paperWidth','Papierbreite'], ['paperHeight','Papierhöhe'],
   ['columns','Spalten'], ['rows','Zeilen'],
@@ -18,7 +17,7 @@ const preset = id => formats.find(f => f.id === id)
 
 function ownFormat(values) {
   const clean = Object.fromEntries(fields.map(([key]) => [key, values[key]]))
-  return validateLayout({...clean, id:'custom', name:'Eigenes Format'})
+  return validateLayout({...clean, id:'custom', name:'Eigenes Format', cutLines:values.cutLines === true})
 }
 
 function loadPaper() {
@@ -59,6 +58,8 @@ export function createPrintOptions({icon, modal, close}) {
         <option value="other">Eigene Maße</option>
       </select>${icon('chevron-down',17)}</div></label>
       <div class="label-fields">${inputs}</div>
+      <label class="label-cut"><input type="checkbox" name="cutLines" ${source.cutLines?'checked':''}>
+        Schnittlinien zum Ausschneiden drucken</label>
       <p class="hint">Miss bis zur ersten Etikettenkante. Bei direkt aneinanderliegenden Etiketten ist der Abstand 0 mm.</p>
       <p role="alert" class="label-error"></p>
       <button class="primary wide" type="submit">${icon('check',18)}Format übernehmen</button>
@@ -86,7 +87,7 @@ export function createPrintOptions({icon, modal, close}) {
         values[key] = Number(value)
       }
       try {
-        const format = ownFormat(values)
+        const format = ownFormat({...values, cutLines:form.elements.cutLines.checked})
         close()
         setFormat(format)
       } catch (error) {
@@ -101,7 +102,7 @@ export function createPrintOptions({icon, modal, close}) {
     download = button
     const total = capacity(current)
     root.innerHTML = `<div class="label-controls">
-      <div class="label-format-line"><label for="label-format">Etikettenbogen</label>
+      <div class="label-format-line"><label for="label-format">Druckformat</label>
         <button type="button" class="link" id="label-adjust">${icon('pencil',15)}Maße anpassen</button></div>
       <div class="select"><select id="label-format"></select>${icon('chevron-down',17)}</div>
       <small id="label-measures"></small>
@@ -114,7 +115,7 @@ export function createPrintOptions({icon, modal, close}) {
         </div>
       </div>
       <p id="label-start" aria-live="polite"></p>
-      <p id="label-reuse" hidden>Avery und HERMA empfehlen nur einen Druckdurchlauf pro Bogen.</p>
+      <p id="label-reuse" hidden>Bei abgelösten Etiketten kann sich der Bogen im Drucker verfangen. Avery und HERMA empfehlen einen einzigen Durchlauf.</p>
     </div>
     <div class="label-map">
       <div class="label-map-heading"><b>Startfeld wählen</b><span>Erster Bogen</span></div>
@@ -122,10 +123,19 @@ export function createPrintOptions({icon, modal, close}) {
     </div>`
 
     const choose = get('#label-format')
-    choose.add(new Option('Eigenes Format …','custom'))
-    for (const f of formats) {
-      choose.add(new Option(f.name + ' · ' + dimensions(f.width, f.height), f.id))
+    for (const [title, items] of [
+      ['Normalpapier', formats.filter(f => f.cutLines)],
+      ['Etikettenbögen', formats.filter(f => !f.cutLines)]
+    ]) {
+      const group = document.createElement('optgroup')
+      group.label = title
+      for (const f of items) {
+        const text = f.cutLines ? f.name : f.name + ' · ' + dimensions(f.width, f.height)
+        group.append(new Option(text, f.id))
+      }
+      choose.append(group)
     }
+    choose.add(new Option('Eigenes Format …','custom'))
     choose.value = current.id
     choose.onchange = () => {
       if (choose.value !== 'custom') return setFormat(preset(choose.value))
@@ -135,8 +145,9 @@ export function createPrintOptions({icon, modal, close}) {
     get('#label-adjust').onclick = () => editFormat(current)
     get('#label-measures').textContent = [
       paperName(current) || dimensions(current.paperWidth, current.paperHeight),
-      current.id === 'custom' ? dimensions(current.width,current.height) : '',
-      total + (total === 1 ? ' Etikett' : ' Etiketten'), current.columns + ' × ' + current.rows + ' Felder'
+      current.cutLines || current.id === 'custom' ? dimensions(current.width,current.height) : '',
+      total + (total === 1 ? ' Etikett' : ' Etiketten'),
+      current.cutLines ? 'mit Schnittlinien' : current.columns + ' × ' + current.rows + ' Felder'
     ].filter(Boolean).join(' · ')
     const input = get('#label-skip')
     input.oninput = () => update(codes)
@@ -182,7 +193,7 @@ export function createPrintOptions({icon, modal, close}) {
     status.textContent = valid
       ? 'Start bei Feld ' + (skip+1) + ' · ' + pages + (pages === 1 ? ' Seite' : ' Seiten')
       : 'Gib eine ganze Zahl von 0 bis ' + (total - 1) + ' ein.'
-    get('#label-reuse').hidden = !valid || skip === 0
+    get('#label-reuse').hidden = !valid || skip === 0 || current.cutLines || current.id === 'custom'
     get('.label-step button:first-child').disabled = valid && skip === 0
     get('.label-step button:last-child').disabled = valid && skip === total-1
     download.disabled = !valid || !count

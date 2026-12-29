@@ -69,11 +69,43 @@ test('Start im letzten Feld, volle Folgeseite und Rest mit eigenen Rändern und 
   assert.equal((await buildLabels(ids.slice(0, 5), custom, 3).text()).match(/\/MediaBox/g).length, 2)
 })
 
+test('A4, A5 und A6 rahmen nur belegte Felder ein, auch nach einem Seitenwechsel', async () => {
+  for (const [id, width, height, cols, rows] of [
+    ['A4', 210, 297, 3, 9], ['A5', 148, 210, 2, 6], ['A6', 105, 148, 1, 4]
+  ]) {
+    const sheet = formats.find(f => f.id === id)
+    assert.ok(sheet?.cutLines, id)
+    assert.deepEqual([sheet.columns, sheet.rows, sheet.gapX, sheet.gapY], [cols, rows, 0, 0])
+    const pdf = await buildLabels(['K01', 'K02'], sheet, cols * rows - 1).text()
+    const pages = [...pdf.matchAll(/^stream\n([\s\S]*?)endstream/gm)]
+    assert.equal(pages.length, 2)
+    const sizes = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+    assert.equal(sizes.length, 2)
+    for (const [, w, h] of sizes) {
+      near(mm(w), width)
+      near(mm(h), height)
+    }
+    const left = (width - cols * 60) / 2
+    const top = (height - rows * 30) / 2
+    // The last cell is at bottom right. The next page starts at top left.
+    pages.forEach(([, page], i) => {
+      const cuts = [...page.matchAll(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re S/g)]
+      assert.equal(cuts.length, 1)
+      const [, x, y, w, h] = cuts[0]
+      near(mm(x), i ? left : width - left - 60)
+      near(mm(y), i ? height - top - 30 : top)
+      near(mm(w), 60)
+      near(mm(h), 30)
+    })
+  }
+})
+
 test('Alle Vorlagen, schmale und kleine Etiketten lassen QR-Rand und Platz für die Kennung', async () => {
   const sizes = [...formats, ...[[16, 16], [16, 80], [25.6, 16], [100, 16]].map(([width, height]) =>
     ({ paperWidth: width, paperHeight: height, width, height, rows: 1, columns: 1, gapX: 0, gapY: 0, top: 0, left: 0 }))]
   for (const layout of sizes) {
     const pdf = await buildLabels(['K99999'], layout).text()
+    if (/^(Avery|HERMA)/.test(layout.name)) assert.doesNotMatch(pdf, / re S/)
     const [, step, x, y, path] = pdf.match(/([\d.]+) ([\d.]+) ([\d.]+) cm\n([\s\S]*?)\nf\nQ/)
     const [, font, tx, ty] = pdf.match(/\/F1 ([\d.]+) Tf\n0 Tc\n1 0 0 1 ([\d.]+) ([\d.]+) Tm\n\(K99999\) Tj/)
     const { left, top, paperHeight, width, height } = layout
