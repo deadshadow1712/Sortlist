@@ -163,6 +163,19 @@ class ItemPhotos(unittest.TestCase):
         phone.keyboard.press("Escape")
         expect(phone.locator("#sheet")).not_to_be_visible()
 
+        # A short Home Assistant panel must still show the photo control on entry.
+        desktop.set_viewport_size({"width": 1366, "height": 500})
+        desktop.reload()
+        desktop.locator('[data-action="box"][data-id="K01"]').click()
+        desktop.locator("#sheet .rowbody").click()
+        add_photo = edit.get_by_text("Foto hinzufügen", exact=True)
+        expect(add_photo).to_be_in_viewport(ratio=1, timeout=1500)
+        edit.locator('[name="name"]').fill("USB-C-Entwurf")
+        cancel_picker(desktop, ".pick-photo")
+        expect(edit.locator('[name="name"]')).to_have_value("USB-C-Entwurf")
+        desktop.keyboard.press("Escape")
+        expect(desktop.locator("#sheet")).not_to_be_visible()
+
         desktop.locator('#head [data-action="scan"]').click()
         number = desktop.locator("#manual input[name=number]")
         number.fill("K01")

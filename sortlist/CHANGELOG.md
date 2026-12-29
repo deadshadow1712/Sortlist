@@ -2,6 +2,8 @@
 
 ## 0.3.0
 
+- Bei Gegenständen steht die Fotoauswahl direkt unter der Bezeichnung, auch in kleinen Fenstern.
+- Sortlist Test lädt die Oberfläche passend zur angezeigten Testversion.
 - Beim Abbrechen der Fotoauswahl bleiben Eingaben und Vorschau erhalten. Das gilt auch für Kisten und den QR-Scanner.
 - Auf Geräten mit Maus öffnet „Foto hinzufügen“ die Dateiauswahl. Auf dem Handy stehen bei Gegenständen weiterhin Kamera und Galerie zur Wahl.
 - Jeder Gegenstand kann ein eigenes Foto bekommen. Am Handy kannst du die Kamera oder die Galerie wählen.

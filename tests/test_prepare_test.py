@@ -21,7 +21,12 @@ class TestChannel(unittest.TestCase):
             self.assertIn("name: Sortlist Test", generated)
             self.assertIn("panel_title: Sortlist Test", generated)
             self.assertIn("slug: sortlist\n", generated)
-            self.assertIn("Sortlist Test", (app / "www/index.html").read_text("utf-8"))
+            html = (app / "www/index.html").read_text("utf-8")
+            self.assertIn("Sortlist Test", html)
+            version = next(line for line in generated.splitlines() if line.startswith("version: ")).split('"')[1]
+            for asset in ("app.js", "style.css"):
+                self.assertIn(f'"./{asset}?v={version}"', html)
+                self.assertNotIn(f'"./{asset}"', html)
             for name in ("icon.png", "logo.png"):
                 self.assertTrue((app / name).read_bytes().startswith(b"\x89PNG"))
             for name in ("server.py", "schema.sql", "Dockerfile", "www/app.js"):

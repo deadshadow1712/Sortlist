@@ -43,11 +43,12 @@ def prepare(out: Path, build_number: int):
     config = app / "config.yaml"
     text = config.read_text("utf-8")
     base, = re.findall(r"""^version: ["']?([0-9A-Za-z.+-]+)["']?$""", text, re.MULTILINE)
+    version = f"{base}-test.{build_number}"
     for key, value in {
         "name": "Sortlist Test",
         "panel_title": "Sortlist Test",
         "panel_icon": "mdi:flask-outline",
-        "version": f'"{base}-test.{build_number}"',
+        "version": f'"{version}"',
         "description": f"Testumgebung für Sortlist {base} mit eigenem Inventar.",
     }.items():
         text = replace(text, rf"^{key}: .+$", f"{key}: {value}")
@@ -63,6 +64,9 @@ def prepare(out: Path, build_number: int):
         f'Sortlist Test · Eigener Bestand · {base} ({build_number})</div>'
     )
     html = replace(index.read_text("utf-8"), r"<body>", "<body>\n  " + banner)
+    # Keep the banner and the UI in sync even if an older asset is still cached.
+    for asset in ("app.js", "style.css"):
+        html = replace(html, re.escape(f'"./{asset}"'), f'"./{asset}?v={version}"')
     index.write_text(html, "utf-8")
 
 
