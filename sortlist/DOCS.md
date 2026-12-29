@@ -1,5 +1,7 @@
 # Sortlist in Home Assistant
 
+**Woran erkenne ich die Test-App?** In **Sortlist Test** siehst du oben einen orangefarbenen Streifen mit der Versionsnummer. Die Test-App hat ein eigenes Inventar. Änderungen an Kisten, Stückzahlen und Fotos bleiben dort auch nach einem Update getrennt vom Bestand in **Sortlist**.
+
 ## Erste Schritte
 
 1. Öffne eine der zehn leeren Kisten im Keller, etwa K02. Gib ihr unter **Bearbeiten** einen Namen und bei Bedarf ein Foto.
