@@ -17,6 +17,8 @@ Jeder QR-Code enthält eine dauerhafte Kistennummer. Beim Umbenennen oder Versch
 2. Tippe im Raster auf das erste freie Feld oder trage die Anzahl unter **Felder freilassen** ein. Sind die ersten fünf Felder belegt, gib **5** ein. Der Druck beginnt bei Feld **6** und läuft zeilenweise von links nach rechts. Weitere Seiten beginnen bei Feld 1.
 3. Prüfe unten die ausgewählten Kisten und wähle **PDF erstellen**. Drucke bei **100 %** in tatsächlicher Größe. Lege für einen Probedruck auf Normalpapier den Ausdruck und den Etikettenbogen übereinander.
 
+**Favoriten** – Die Etikettenbögen sind nach Artikelnummer sortiert. Wähle ein Druckformat und tippe rechts daneben auf den Stern. Das Format steht jetzt oben unter **Favoriten**. Ein erneuter Tipp auf den Stern verschiebt es zurück. Die Favoriten werden in diesem Browser gespeichert.
+
 **Zum Ausschneiden** – Unter **Normalpapier** passen 27 Etiketten auf A4, 12 auf A5 und 4 auf A6. Jedes Etikett ist 60 × 30 mm groß. Nur die belegten Felder erhalten Schnittlinien. Du kannst die Linien unter **Maße anpassen** abschalten.
 
 **Andere Bögen** – Wähle **Eigenes Format** oder **Maße anpassen**. Gib Papierformat, Spalten, Zeilen und die Maße eines Etiketts an. Miss den Rand links und oben bis zum ersten Etikett. Trage bei den Abständen nur den Zwischenraum zwischen zwei Etiketten ein. Die App unterstützt rechteckige Raster mit bis zu 240 Feldern, Etiketten ab 16 × 16 mm und Papier bis 500 × 500 mm.

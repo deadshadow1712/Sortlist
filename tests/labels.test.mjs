@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildLabels, validateLayout } from '../sortlist/www/labels.js'
-import { formats } from '../sortlist/www/formats.js'
+import { defaultFormat, formats } from '../sortlist/www/formats.js'
 import jsQR from '../sortlist/www/lib/jsQR.js'
 
 // Rasterize the actual PDF rectangles, with a four-module quiet zone.
@@ -19,6 +19,14 @@ function readQR(path) {
   }
   return jsQR(pixels, size, size)?.data
 }
+
+test('Etikettenbögen sind numerisch sortiert, die Standardvorlage bleibt 3490', () => {
+  const sheets = formats.filter(f => !f.cutLines)
+  const numbers = sheets.map(f => Number(f.id.match(/\d+/)[0]))
+  assert.deepEqual(numbers, [...numbers].sort((a, b) => a - b))
+  assert.equal(defaultFormat.id, '3490')
+  assert.equal(new Set(formats.map(f => f.id)).size, formats.length)
+})
 
 test('Avery 3490 verteilt 25 Kisten auf zwei A4-Seiten mit lesbaren QR-Codes', async () => {
   const ids = Array.from({ length: 25 }, (_, i) => 'K' + String(i + 1).padStart(2, '0'))

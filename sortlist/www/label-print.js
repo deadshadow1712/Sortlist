@@ -1,4 +1,4 @@
-import { formats, paperSizes as sizes } from './formats.js'
+import { defaultFormat, formats, paperSizes as sizes } from './formats.js'
 import { buildLabels, validateLayout } from './labels.js'
 
 const preference = 'sortlist.label-paper.v1'
@@ -22,28 +22,60 @@ function ownFormat(values) {
 
 function loadPaper() {
   try {
-    const {id, custom} = JSON.parse(localStorage.getItem(preference))
+    const {id, custom, favorites} = JSON.parse(localStorage.getItem(preference))
     const saved = custom && ownFormat(custom)
     const current = id === 'custom' ? saved : preset(id)
-    if (current) return {current, saved}
+    const ids = Array.isArray(favorites) ? favorites.filter(id => id === 'custom' ? saved : preset(id)) : []
+    return {current:current || defaultFormat, saved, favorites:new Set(ids)}
   } catch { /* Storage is optional, for example in private browsing. */ }
-  return {current:formats[0], saved:null}
+  return {current:defaultFormat, saved:null, favorites:new Set()}
 }
 
-// Store paper dimensions only. A partly used sheet belongs to this print job.
+// A partly used sheet belongs to this print job, not the saved preferences.
 export function createPrintOptions({icon, modal, close}) {
-  let {current, saved} = loadPaper()
+  let {current, saved, favorites} = loadPaper()
   let skip = 0
   let root, codes, download
   const get = selector => root.querySelector(selector)
+
+  function savePaper() {
+    try {
+      localStorage.setItem(preference, JSON.stringify({id:current.id, custom:saved, favorites:[...favorites]}))
+    } catch { /* Still usable for this session. */ }
+  }
 
   function setFormat(next) {
     current = next
     if (next.id === 'custom') saved = next
     skip = 0
-    try { localStorage.setItem(preference, JSON.stringify({id:next.id, custom:saved})) } catch {}
+    savePaper()
     mount(root, codes, download)
     get('#label-format').focus({preventScroll:true})
+  }
+
+  function renderFormats() {
+    const choose = get('#label-format')
+    const star = get('#label-favorite')
+    const marked = favorites.has(current.id)
+    star.setAttribute('aria-pressed', marked)
+    star.title = marked ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'
+    const pinned = formats.filter(f => favorites.has(f.id))
+    const others = formats.filter(f => !favorites.has(f.id))
+    if (saved && favorites.has('custom')) pinned.push(saved)
+    choose.replaceChildren()
+    for (const [title, items] of [
+      ['Favoriten', pinned],
+      ['Normalpapier', others.filter(f => f.cutLines)],
+      ['Etikettenbögen', others.filter(f => !f.cutLines)]
+    ]) {
+      if (!items.length) continue
+      const group = document.createElement('optgroup')
+      group.label = title
+      for (const f of items) group.append(new Option(f.name, f.id))
+      choose.append(group)
+    }
+    if (!favorites.has('custom')) choose.add(new Option('Eigenes Format …','custom'))
+    choose.value = current.id
   }
 
   function editFormat(source) {
@@ -104,7 +136,15 @@ export function createPrintOptions({icon, modal, close}) {
     root.innerHTML = `<div class="label-controls">
       <div class="label-format-line"><label for="label-format">Druckformat</label>
         <button type="button" class="link" id="label-adjust">${icon('pencil',15)}Maße anpassen</button></div>
-      <div class="select"><select id="label-format"></select>${icon('chevron-down',17)}</div>
+      <div class="label-choice">
+        <div class="select"><select id="label-format"></select>${icon('chevron-down',17)}</div>
+        <button type="button" class="outline" id="label-favorite" aria-label="Druckformat als Favorit">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2.5 15 8.6 21.8 9.6 16.9 14.4 18 21 12 17.9 6 21 7.1 14.4 2.2 9.6 9 8.6Z"/>
+          </svg>
+        </button>
+      </div>
       <small id="label-measures"></small>
       <div class="label-offset">
         <label for="label-skip">Felder freilassen</label>
@@ -123,29 +163,23 @@ export function createPrintOptions({icon, modal, close}) {
     </div>`
 
     const choose = get('#label-format')
-    for (const [title, items] of [
-      ['Normalpapier', formats.filter(f => f.cutLines)],
-      ['Etikettenbögen', formats.filter(f => !f.cutLines)]
-    ]) {
-      const group = document.createElement('optgroup')
-      group.label = title
-      for (const f of items) {
-        const text = f.cutLines ? f.name : f.name + ' · ' + dimensions(f.width, f.height)
-        group.append(new Option(text, f.id))
-      }
-      choose.append(group)
+    renderFormats()
+    get('#label-favorite').onclick = () => {
+      if (favorites.has(current.id)) favorites.delete(current.id)
+      else favorites.add(current.id)
+      savePaper()
+      renderFormats()
     }
-    choose.add(new Option('Eigenes Format …','custom'))
-    choose.value = current.id
     choose.onchange = () => {
       if (choose.value !== 'custom') return setFormat(preset(choose.value))
+      if (favorites.has('custom')) return setFormat(saved)
       choose.value = current.id
       editFormat(saved || current)
     }
     get('#label-adjust').onclick = () => editFormat(current)
     get('#label-measures').textContent = [
       paperName(current) || dimensions(current.paperWidth, current.paperHeight),
-      current.cutLines || current.id === 'custom' ? dimensions(current.width,current.height) : '',
+      dimensions(current.width,current.height),
       total + (total === 1 ? ' Etikett' : ' Etiketten'),
       current.cutLines ? 'mit Schnittlinien' : current.columns + ' × ' + current.rows + ' Felder'
     ].filter(Boolean).join(' · ')
