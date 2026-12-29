@@ -364,10 +364,10 @@ function itemForm(k,itemId){
  const a=b.items.find(v=>v.id===itemId);
  modal(a?'Gegenstand bearbeiten':'Neuer Gegenstand',`<form id="itemform">
  ${field('name','Bezeichnung',a?.name,'z. B. HDMI-Kabel','required maxlength="100"')}
+ ${photoField(true)}
  <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.id+' · '+title(v)]),b.id)}</label>
  ${field('qty','Stückzahl (optional)',a?.n??'','Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
- ${photoField(true)}
  ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
  </form>`,active?()=>detail(b.id):null);
  const form=$('#itemform');
