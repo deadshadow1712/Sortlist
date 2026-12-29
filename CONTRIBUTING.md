@@ -9,10 +9,18 @@
 
 Für automatische Entwürfe muss unter **Settings → Actions → General → Workflow permissions** die Option **Allow GitHub Actions to create and approve pull requests** aktiv sein. Die Automation erstellt ausschließlich Entwürfe und erteilt keine Freigaben. Ohne diese Berechtigung wählst du beim Erstellen des Pull Requests manuell **base: test**.
 
-Die Regeln für `main` sollten Pull Requests verlangen, direkte Pushes ausschließen und den Statuscheck **Sortlist prüfen** erfordern, sobald er erstmals gelaufen ist.
+### Hauptbranch schützen
+
+1. Gehe in [Settings → Rules → Rulesets](https://github.com/deadshadow1712/Sortlist/settings/rules) auf **New ruleset → New branch ruleset**.
+2. Trage unter **Ruleset Name** den Namen `main schützen` ein. Stelle **Enforcement status** auf **Active**. Lass die **Bypass list** leer.
+3. Wähle **Add target → Include default branch**. Prüfe, dass `main` der Standardbranch ist.
+4. Aktiviere **Restrict deletions**, **Block force pushes** und **Require a pull request before merging**. Mit **0** erforderlichen Freigaben kannst du auch selbst erstellte Pull Requests nach deiner Prüfung mergen. **Restrict updates** bleibt aus.
+5. Aktiviere **Require status checks to pass** und füge über **Add checks** den Check **Sortlist prüfen** hinzu. Falls der Check noch fehlt, lass ihn einmal laufen und ergänze ihn anschließend. Klicke auf **Create**.
+
+Der Check verlangt bei einem Pull Request nach `main` den Quellbranch `test` aus diesem Repository. Erst die Wahl als Pflichtprüfung macht einen fehlgeschlagenen Check zur Sperre.
 
 ## Test-App
 
-[Sortlist Test zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist%23ha-test). Das Inventar ist unabhängig von der normalen Sortlist-App. Beim Aktualisieren bleibt es erhalten. Ein Merge überträgt ausschließlich Code.
+[Sortlist Test zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist%23ha-test). Ist die App bereits installiert, kannst du [Sortlist Test direkt öffnen](https://my.home-assistant.io/redirect/supervisor_ingress/?addon=5ce245ea_sortlist). Achte auf den orangefarbenen Streifen oben. Das Inventar ist unabhängig von der normalen Sortlist-App. Beim Aktualisieren bleibt es erhalten. Ein Merge überträgt ausschließlich Code.
 
 Der Branch `ha-test` enthält das generierte Paket. Ändere ihn nicht von Hand. Der Workflow übernimmt die App aus `test`, ergänzt die orange Kennzeichnung und setzt eine eigene Version. Für ein Update der Hauptanwendung muss auch die reguläre Versionsnummer in `sortlist/config.yaml` erhöht werden.
