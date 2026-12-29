@@ -7,9 +7,21 @@
 1. Öffne eine der zehn leeren Kisten im Keller, etwa K02. Gib ihr unter **Bearbeiten** einen Namen und bei Bedarf ein Foto.
 2. Tippe auf **Gegenstand hinzufügen**. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** passt du gezählte Bestände an.
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
-4. Unter **Etiketten** wählst du die Kisten für den PDF-Druck aus. Teste den Bogen für Avery Zweckform 3490 zunächst bei 100 % auf Normalpapier.
+4. Unter **Etiketten** wählst du die Kisten für den PDF-Druck aus.
 
 Jeder QR-Code enthält eine dauerhafte Kistennummer. Beim Umbenennen oder Verschieben bleibt sie gleich. Nach dem Löschen einer leeren Kiste wird ihre Nummer nie wieder vergeben.
+
+## Etiketten drucken
+
+1. Wähle unter **Etikettenbogen** die Nummer deiner Vorlage. Avery Zweckform 3490 ist voreingestellt. Für eine einzelne Kiste kannst du über deren QR-Code **Einzeletikett vorbereiten** wählen.
+2. Tippe im Raster auf das erste freie Feld oder trage die Anzahl unter **Felder freilassen** ein. Sind die ersten fünf Felder belegt, gib **5** ein. Der Druck beginnt bei Feld **6** und läuft zeilenweise von links nach rechts. Weitere Seiten beginnen bei Feld 1.
+3. Prüfe unten die ausgewählten Kisten und wähle **PDF erstellen**. Drucke bei **100 %** in tatsächlicher Größe. Lege für einen Probedruck auf Normalpapier den Ausdruck und den Etikettenbogen übereinander.
+
+**Andere Bögen** – Wähle **Eigenes Format** oder **Maße anpassen**. Gib Papierformat, Spalten, Zeilen und die Maße eines Etiketts an. Miss den Rand links und oben bis zum ersten Etikett. Trage bei den Abständen nur den Zwischenraum zwischen zwei Etiketten ein. Die App unterstützt rechteckige Raster mit bis zu 240 Feldern, Etiketten ab 16 × 16 mm und Papier bis 500 × 500 mm.
+
+Der Browser merkt sich die Vorlage und die zuletzt übernommenen eigenen Maße auf diesem Gerät. Bei einem Formatwechsel oder nach dem Neuladen beginnt der Druck wieder bei Feld 1.
+
+**Druckhinweis** – [Avery Zweckform](https://www.avery-zweckform.com/faq/produktservice-etiketten-auf-a4-bogen) und [HERMA](https://www.herma.de/buero-zuhause/service/lager-und-verarbeitungshinweise/) empfehlen nur einen Durchlauf pro Bogen. Beachte die Hinweise für deinen Drucker und dein Papier.
 
 ## Fotos für Gegenstände
 

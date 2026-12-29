@@ -1,5 +1,5 @@
 import {ApiError, readInventory, writeInventory} from './api.js';
-import {buildLabels} from './labels.js';
+import {createPrintOptions} from './label-print.js';
 import icons from './lib/icons.js';
 import qr from './lib/encode.mjs';
 
@@ -7,6 +7,8 @@ const $=sel=>document.querySelector(sel);
 const E=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const I=(k,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.package}</svg>`;
 const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
+const printOptions=createPrintOptions({icon:I,modal,close});
+const selectedCodes=()=>db.boxes.filter(b=>selection.has(b.id)).map(b=>b.id);
 const D=$('#sheet');
 const viewer=$('#viewer');
 const id=n=>'K'+String(n).padStart(2,'0');
@@ -150,12 +152,13 @@ function render(){
  <input id="q" type="search" autocomplete="off" placeholder="${isBox?(window.innerWidth<435?'Kisten und Inhalte':'Kisten und Inhalte durchsuchen'):'Gegenstände suchen'}" aria-label="Inventar durchsuchen" value="${E(term)}">${term?'':'<kbd>/</kbd>'}</label>
  <button class="outline filters ${filt?'on':''}" data-action="filter" aria-label="Filtern und sortieren">${I('sliders-horizontal',18)}<span>Filter</span></button>
  ${isBox?`<div class="switch" role="group" aria-label="Darstellung">${['grid','list'].map((m,i)=>`<button aria-label="${i?'Listenansicht':'Rasteransicht'}" aria-pressed="${mode===m}" data-action="mode" data-id="${m}">${I(i?'list':'layout-grid',20)}</button>`).join('')}</div>`:''}</div>`:''}
- ${isLabel?`<div class="paper"><div>${I('printer',23)}<div><b>Avery Zweckform 3490</b><small>A4 · 24 Etiketten · 70 × 36 mm</small></div></div><div><b id="num">${selection.size} ausgewählt</b><button class="link" data-action="selectall">${selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen'}</button></div></div>
- <p class="hint">Der Code bleibt gleich, wenn du den Inhalt änderst. Drucke den Bogen zuerst bei 100 % auf Normalpapier und teste ihn mit dem Sortlist-Scanner.</p>`:''}
-
+ ${isLabel?`<section class="paper" aria-label="Druckeinstellungen"></section>
+ <div class="label-selection"><b id="num">${selection.size} ausgewählt</b><button class="link" data-action="selectall">${selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen'}</button></div>
+ <p class="label-tip">Drucke bei 100 % ohne Seitenanpassung. Prüfe die Position zuerst auf Normalpapier.</p>`:''}
  <div id="results"></div>
  <footer><button data-action="about">${I('info',15)} Über Sortlist</button><span>Gemeinsames Inventar</span></footer>
  </div>`;
+ if(isLabel)printOptions.mount($('.paper'),selectedCodes(),$('#main [data-action=pdf]'));
  results();
 }
 function visual(b,s=''){
@@ -237,7 +240,7 @@ function detail(k,preserve=false){
 function showCode(k){
  const b=box(k);
  modal('QR-Code',`<div class="qrbig">${codeSvg(k)}<h3>${k} · ${E(title(b))}</h3><p class="hint">Mit dem Sortlist-Scanner öffnen. Wenn sich der Inhalt ändert, bleibt der Code gültig.</p></div>
- <button class="primary wide" data-action="pdf" data-id="${k}">${I('printer')}Einzeletikett als PDF</button>
+ <button class="primary wide" data-action="singlepdf" data-id="${k}">${I('printer')}Einzeletikett vorbereiten</button>
  <button data-action="page" data-id="print" class="link wide">Zum Etikettenbogen</button>`,active?()=>detail(k):null)
 }
 function select(name,choices,val){return `<div class="select"><select name="${name}">${choices.map(([v,t])=>`<option value="${E(v)}" ${String(v)===String(val)?'selected':''}>${E(t)}</option>`).join('')}</select>${I('chevron-down',17)}</div>`}
@@ -525,14 +528,17 @@ document.addEventListener('click',async e=>{
    },()=>placeForm(place.id));break;
   }
   case 'scan':scan();break;
-  case 'selectall':selection=new Set(selection.size===db.boxes.length?[]:db.boxes.map(b=>b.id));render();break;
+  case 'selectall':
+   selection=new Set(selection.size===db.boxes.length?[]:db.boxes.map(b=>b.id));
+   document.querySelectorAll('[data-label]').forEach(input=>input.checked=selection.has(input.dataset.label));
+   updateLabelSelection();break;
+  case 'singlepdf':selection=new Set([k]);toPage('print');break;
   case 'pdf':{
-   const codes=k?[k]:db.boxes.filter(b=>selection.has(b.id)).map(b=>b.id);
-   if(!codes.length)return;
+   if(page!=='print'||!selection.size||btn.disabled)return;
    try{
-    const blob=buildLabels(codes);
+    const {blob,filename}=printOptions.pdf();
     const link=document.createElement('a');const url=URL.createObjectURL(blob);
-    link.href=url;link.download='Sortlist-3490-'+(k||'Kisten')+'.pdf';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),90000);
+    link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),90000);
    }catch{fail('PDF konnte nicht erstellt werden.')}
    break;
   }
@@ -541,10 +547,13 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',e=>{
  const k=e.target.dataset.label;if(!k)return;
  if(e.target.checked)selection.add(k);else selection.delete(k);
+ updateLabelSelection();
+});
+function updateLabelSelection(){
  $('#num').textContent=selection.size+' ausgewählt';
  $('[data-action=selectall]').textContent=selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen';
- $('#main [data-action=pdf]').disabled=!selection.size;
-});
+ printOptions.update(selectedCodes());
+}
 document.addEventListener('input',e=>{if(e.target.id==='q'){term=e.target.value;results()}});
 document.addEventListener('submit',e=>{
  if(e.target.id!=='filters')return;e.preventDefault();
