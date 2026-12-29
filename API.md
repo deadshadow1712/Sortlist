@@ -2,6 +2,8 @@
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
+Im Home-Assistant-Betrieb nimmt Sortlist nur Verbindungen vom Supervisor an. Der Browser ruft die API unter demselben Ursprung wie die App auf. Anfragen mit `Sec-Fetch-Site: cross-site` oder `same-site` werden abgewiesen. Die API hat keine CORS-Freigabe. Bei HTTP 401 oder 403 blendet die Oberfläche den Bestand aus, verwirft wartende Änderungen und pausiert die automatische Abfrage bis zum manuellen Neuabruf.
+
 ## Bestand lesen
 
 `GET ./api/inventory` liefert gemeinsam die Versionsnummer `version`, den letzten internen Kistenzähler `last`, die Liste `places` und die Liste `boxes`. Jede Kiste enthält ihre `items`. Die Antwort enthält ein `ETag`. Sende es als `If-None-Match`, damit die App bei unverändertem Bestand nur den Status 304 zurückgibt.

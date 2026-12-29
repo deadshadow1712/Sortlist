@@ -16,7 +16,7 @@ const viewer=$('#viewer');
 let db=null, selection=new Set();
 let page='boxes',mode='grid',term='',where=0,kind='all',sort='number';
 let favoritesOnly=false,categoryFilter='',cableFilter=null;
-let syncing=false, needsRead=false, pending=0, queue=Promise.resolve();
+let syncing=false, needsRead=false, denied=false, pending=0, queue=Promise.resolve();
 let toastTimer,active=null,back=null,stopCam=null;
 const loc=b=>db.places.find(p=>p.id===b.loc)?.name||'Ohne Ort';
 const box=k=>db.boxes.find(b=>b.id===k);
@@ -29,6 +29,18 @@ function connectionIssue(message=''){
  const el=$('#connection');
  el.hidden=!message;
  el.querySelector('span').textContent=message;
+}
+function handleDenial(error){
+ if(!(error instanceof ApiError)||![401,403].includes(error.status))return false;
+ // Stop polling and discard queued writes until the user requests a fresh read.
+ denied=needsRead=true;
+ db=null;selection.clear();resetFilter();
+ viewer.close();close();
+ viewer.querySelector('img').alt='';
+ $('#viewer-title').textContent='';
+ for(const name of ['#head','#main','#mobile','#toast'])$(name).replaceChildren();
+ connectionIssue(error.message);
+ return true;
 }
 function applyInventory(next){
  // The display order also determines the order of the printed labels.
@@ -48,7 +60,7 @@ function applyInventory(next){
 }
 function canRefresh(){
  // Never replace a form, a confirmation or a live camera while the user is busy.
- return !pending&&!document.hidden&&!viewer.open&&(!D.open||D.querySelector('.inside'));
+ return !denied&&!pending&&!document.hidden&&!viewer.open&&(!D.open||D.querySelector('.inside'));
 }
 async function refresh(){
  if(syncing||!canRefresh())return;
@@ -65,7 +77,8 @@ async function refresh(){
      if(box(active))detail(active,true);
      else{close();toast('Die Kiste wurde auf einem anderen Gerät gelöscht.')}
    }
- }catch{
+ }catch(error){
+   if(denied||handleDenial(error))return;
    if(db===before&&!pending){
      connectionIssue(db?'Verbindung unterbrochen. Der Bestand kann veraltet sein.':'Das Inventar konnte nicht geladen werden.');
      if(!db)$('#main').textContent='';
@@ -89,6 +102,7 @@ function write(method,path,data,record,done){
    try{
      saved=await writeInventory(method,path,data,record?.rev);
    }catch(error){
+     if(denied||handleDenial(error))return;
      const known=error instanceof ApiError&&[404,409,412,413,415,422,428].includes(error.status);
      const conflict=known&&[404,409,412].includes(error.status);
      if(!known){
@@ -112,6 +126,7 @@ function write(method,path,data,record,done){
      }
      return;
    }
+   if(denied)return;
    connectionIssue();
    applyInventory(saved.inventory);
    done(saved.id);
@@ -634,7 +649,10 @@ function toPage(k){close();resetFilter();page=k;render();window.scrollTo(0,0)}
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-action]');if(!btn)return;
  const {action,id:k,key:ix}=btn.dataset;
- if(action==='refresh'&&!pending){close();refresh();return}
+ if(action==='refresh'&&!pending){
+   if(denied){denied=false;refresh();return}
+   close();refresh();return;
+ }
  if(!db||(pending&&action!=='inc'&&action!=='dec'))return;
  const b=box(k),a=b?.items.find(i=>i.id===Number(ix));
  switch(action){

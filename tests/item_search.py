@@ -42,6 +42,57 @@ class ItemSearch(unittest.TestCase):
         response = self.phone.request.post(self.url + "api/items", data=data)
         self.assertTrue(response.ok, response.text())
 
+    def test_denial_hides_inventory_until_manual_retry(self):
+        page = self.phone
+        self.seed("K01", "Ladekabel")
+        page.goto(self.url)
+        page.locator('[data-action="box"][data-id="K01"]').tap()
+        expect(page.locator("#sheet")).to_contain_text("Ladekabel")
+        reads = []
+
+        def respond(route):
+            reads.append(route.request.url)
+            if len(reads) == 1:
+                route.fulfill(status=503)
+            elif len(reads) == 2:
+                route.fulfill(status=403, content_type="text/html", body="Forbidden")
+            else:
+                route.continue_()
+
+        page.route("**/api/inventory", respond)
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        notice = page.locator("#connection")
+        expect(notice).to_contain_text("Verbindung unterbrochen")
+        expect(page.locator("#sheet")).to_contain_text("Ladekabel")
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(notice).to_contain_text("Kein Zugriff")
+        expect(page.locator("#sheet")).not_to_be_visible()
+        expect(page.locator("#main")).to_be_empty()
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        page.locator("#connection button").tap()
+        expect(page.locator("#results .card")).to_have_count(10)
+        self.assertEqual(len(reads), 3)
+
+    def test_unauthorized_quantity_change_is_not_replayed(self):
+        page = self.phone
+        self.seed("K01", "Ladekabel", n=1)
+        page.goto(self.url)
+        page.locator('#mobile [data-id="items"]').tap()
+        writes = []
+
+        def deny(route):
+            writes.append(route.request.url)
+            route.fulfill(status=401)
+
+        page.route("**/adjust", deny)
+        page.locator('[data-action="inc"]').evaluate("el => { el.click(); el.click() }")
+        expect(page.locator("#connection")).to_contain_text("Kein Zugriff")
+        expect(self.rows).to_have_count(0)
+        page.locator("#connection button").tap()
+        expect(self.rows).to_contain_text("Ladekabel")
+        expect(self.rows.locator('.step [data-action="item"]')).to_have_text("1")
+        self.assertEqual(len(writes), 1)
+
     def test_dragging_text_onto_backdrop_keeps_place_open(self):
         page = self.browser.new_page(viewport={"width": 1280, "height": 900})
         page.set_default_timeout(6000)

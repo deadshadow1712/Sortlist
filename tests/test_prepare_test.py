@@ -23,11 +23,13 @@ class TestChannel(unittest.TestCase):
             self.assertIn("slug: sortlist\n", generated)
             html = (app / "www/index.html").read_text("utf-8")
             self.assertIn("Sortlist Test", html)
+            self.assertIn('class="test-banner"', html)
+            self.assertNotIn('style=', html)
             version = next(line for line in generated.splitlines() if line.startswith("version: ")).split('"')[1]
             for asset in ("app.js", "style.css"):
                 self.assertIn(f'"./{asset}?v={version}"', html)
                 self.assertNotIn(f'"./{asset}"', html)
-            for name in ("formats.js", "labels.js", "label-print.js", "search.js"):
+            for name in ("formats.js", "labels.js", "label-print.js", "search.js", "api.js"):
                 self.assertIn(f'"./{name}?v={version}"', html)
                 self.assertEqual((app / "www" / name).read_bytes(), (original / "www" / name).read_bytes())
             for name in ("icon.png", "logo.png"):
