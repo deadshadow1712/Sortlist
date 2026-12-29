@@ -1,0 +1,76 @@
+name: Sortlist prüfen und Test-App bauen
+
+on:
+  pull_request:
+    branches: [test, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Sortlist prüfen
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Für main nur den eigenen Test-Branch zulassen
+        if: github.event_name == 'pull_request' && github.base_ref == 'main' && (github.head_ref != 'test' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: |
+          echo "::error::Bitte zuerst einen Pull Request nach test öffnen."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: python -m pip install -r tests/requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: node --test tests/*.test.mjs
+
+  publish:
+    name: Nur Sortlist Test veröffentlichen
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/test' && github.event.deleted != true
+    permissions:
+      contents: write
+    concurrency:
+      group: sortlist-ha-test
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test-App mit eigener Versionsnummer erzeugen
+        run: python3 scripts/prepare_test.py "$RUNNER_TEMP/package" "$((GITHUB_RUN_NUMBER + 1))"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ha-test
+          path: channel
+      - name: Nur den generierten App-Branch aktualisieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: channel
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/test" --jq .sha)
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "Es gibt inzwischen einen neueren Stand auf test."
+            exit 0
+          fi
+          git rm -rq -- sortlist repository.yaml
+          cp -R "$RUNNER_TEMP/package/." .
+          git add -- sortlist repository.yaml
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Sortlist Test aus ${GITHUB_SHA:0:8} (Lauf $GITHUB_RUN_NUMBER)"
+          git push origin HEAD:refs/heads/ha-test
