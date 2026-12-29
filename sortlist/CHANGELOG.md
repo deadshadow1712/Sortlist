@@ -2,6 +2,8 @@
 
 ## 0.3.0
 
+- Beim Abbrechen der Fotoauswahl bleiben Eingaben und Vorschau erhalten. Das gilt auch für Kisten und den QR-Scanner.
+- Auf Geräten mit Maus öffnet „Foto hinzufügen“ die Dateiauswahl. Auf dem Handy stehen bei Gegenständen weiterhin Kamera und Galerie zur Wahl.
 - Jeder Gegenstand kann ein eigenes Foto bekommen. Am Handy kannst du die Kamera oder die Galerie wählen.
 - Tippe in der Kiste oder in der Gegenstandsliste auf das Vorschaubild, um das Foto groß zu sehen.
 - Die App verkleinert Fotos, entfernt Metadaten und speichert sie zusammen mit dem Inventar.

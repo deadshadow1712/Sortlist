@@ -329,7 +329,7 @@ function photoField(item=false){
  return `<div class="photoform" role="group" aria-label="Foto (optional)">
  <button type="button" class="thumbnail" hidden aria-label="Foto vergrößern"><img alt="">${I('expand',14)}</button>
  ${item?`<label class="outline take-photo">${I('camera',18)}Kamera<input type="file" capture="environment" accept="image/*" class="hide"></label>`:''}
- <label class="outline pick-photo">${I(item?'image':'camera',18)}<span class="pick-label">Foto hinzufügen</span>${item?'<span class="gallery-label">Galerie</span>':''}<input type="file" accept="image/*" class="hide"></label>
+ <label class="outline pick-photo">${I('image',18)}<span class="pick-label">Foto hinzufügen</span>${item?'<span class="gallery-label">Galerie</span>':''}<input type="file" accept="image/*" class="hide"></label>
  <button type="button" class="icon remove-photo" hidden title="Foto entfernen" aria-label="Foto entfernen">${I('trash-2',18)}</button>
  <p role="alert"></p></div>`;
 }
@@ -551,7 +551,12 @@ document.addEventListener('submit',e=>{
  const f=new FormData(e.target);where=Number(f.get('loc'));kind=f.get('kind');sort=f.get('sort');close();render();
 });
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!D.open&&!viewer.open&&!e.ctrlKey&&!e.metaKey&&$('#q')&&document.activeElement!==$('#q')){e.preventDefault();$('#q').focus()}});
-D.addEventListener('cancel',e=>{e.preventDefault();if(!pending)close()});
+D.addEventListener('cancel',e=>{
+ // A file input also emits a bubbling cancel when the picker is dismissed.
+ if(e.target!==D)return;
+ e.preventDefault();
+ if(!pending)close();
+});
 D.addEventListener('click',e=>{if(pending||e.target!==D)return;const r=D.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)close()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stopCam&&D.querySelector('video')?.srcObject)close()});
 window.addEventListener('pagehide',()=>{if(stopCam)close()});
