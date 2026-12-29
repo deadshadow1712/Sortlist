@@ -13,7 +13,7 @@
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <div style="background:#ffead3;color:#8b3006;text-align:center;font-size:13px;font-weight:650;padding:5px 8px">Sortlist Test · Eigener Bestand · 0.2.0 (2)</div>
+  <div style="background:#ffead3;color:#8b3006;text-align:center;font-size:13px;font-weight:650;padding:5px 8px">Sortlist Test · Eigener Bestand · 0.3.0 (10)</div>
   <header id="head"></header>
   <div id="connection" class="wrap storage-warning" role="alert" hidden>
     <span></span>
@@ -22,6 +22,14 @@
   <main id="main"><p class="wrap content" role="status">Inventar wird geladen …</p></main>
   <nav id="mobile" aria-label="Hauptmenü"></nav>
   <dialog id="sheet" aria-label="Details"></dialog>
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <div class="sheethead">
+      <h2 id="viewer-title"></h2>
+      <button class="icon" type="button" aria-label="Foto schließen" autofocus></button>
+    </div>
+    <img alt="">
+    <p role="status" hidden></p>
+  </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <noscript>Bitte aktiviere JavaScript für den Sortlist-Entwurf.</noscript>
 </body></html>

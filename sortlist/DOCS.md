@@ -9,6 +9,14 @@
 
 Jeder QR-Code enthält eine dauerhafte Kistennummer. Beim Umbenennen oder Verschieben bleibt sie gleich. Nach dem Löschen einer leeren Kiste wird ihre Nummer nie wieder vergeben.
 
+## Fotos für Gegenstände
+
+Öffne eine Kiste. Tippe auf den Namen eines Gegenstands oder auf **Gegenstand hinzufügen**. Wähle am Handy **Kamera** oder **Galerie**. Am Computer öffnet **Foto hinzufügen** die Dateiauswahl. Bestätige mit **Speichern** oder **Hinzufügen**. Fotos sind freiwillig.
+
+Tippe auf das Vorschaubild, um das Foto zu vergrößern. Zum Ersetzen wählst du beim Bearbeiten ein anderes Bild. Um nur das Foto zu entfernen, tippe auf den Papierkorb neben dem Bild und dann auf **Speichern**.
+
+Sortlist verkleinert neue Fotos auf höchstens 1024 Pixel pro Seite und entfernt Metadaten wie GPS-Koordinaten. Alle mit Zugriff auf das Inventar können die gespeicherten Fotos sehen.
+
 ## Gemeinsam arbeiten
 
 Öffne auf allen Geräten dieselbe Sortlist-Installation. Die Ansicht aktualisiert sich alle fünf Sekunden und beim Zurückkehren zur App. Offene Eingabeformulare bleiben unverändert. Hat jemand denselben Eintrag bereits geändert, weist Sortlist dich beim Speichern darauf hin. Lade den aktuellen Stand, bevor du deine Änderung erneut eingibst.
@@ -19,4 +27,6 @@ Bei unterbrochener Verbindung kann eine Bestätigung fehlen, obwohl die Änderun
 
 Die App speichert Orte, Kisten, Gegenstände und Fotos in `/data/sortlist/inventory.sqlite3`. Sichere die App samt Daten über Home Assistant. Die separate Browser-Vorschau behält ihren eigenen Stand. Sortlist übernimmt daraus keine Beispieldaten oder lokalen Änderungen.
 
-Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport. Die Konfiguration ist experimentell und wurde noch nicht im Supervisor getestet.
+Bei einem Update von 0.2.0 erweitert Sortlist die vorhandene Datenbank automatisch. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
+
+Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport.

@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import database as db
@@ -33,13 +33,16 @@ class Place(Form):
     name: str = Field(min_length=1, max_length=45)
 
 
-class Box(Form):
-    name: str = Field(max_length=55)
-    loc: int = Field(ge=1, le=MAX_ID)
+class PhotoForm(Form):
     img: str | Annotated[int, Field(ge=-1, le=-1)] | None = None
 
 
-class Item(Form):
+class Box(PhotoForm):
+    name: str = Field(max_length=55)
+    loc: int = Field(ge=1, le=MAX_ID)
+
+
+class Item(PhotoForm):
     box: str
     name: str = Field(min_length=1, max_length=100)
     n: Annotated[int, Field(ge=0, le=99999)] | None
@@ -56,9 +59,15 @@ def number(code):
     return int(code[1:])
 
 
-def photo_bytes(value):
+def jpeg_bytes(pixels, quality):
+    output = io.BytesIO()
+    pixels.save(output, "JPEG", quality=quality)
+    return output.getvalue()
+
+
+def photo_bytes(value, *, thumbnail=False):
     if value is None or value == -1:
-        return None
+        return None, None
     if not value.startswith(JPEG_PREFIX):
         raise HTTPException(422, "Bitte wähle ein JPEG-Foto.")
     try:
@@ -66,12 +75,24 @@ def photo_bytes(value):
         with Image.open(io.BytesIO(raw), formats=["JPEG"]) as image:
             if max(image.size) > 1024:
                 raise HTTPException(422, "Das Foto darf höchstens 1024 Pixel pro Seite haben.")
-            # Decode, validate and strip metadata before storing.
-            output = io.BytesIO()
-            image.convert("RGB").save(output, "JPEG", quality=88)
-            return output.getvalue()
+            # Apply orientation before stripping EXIF, location and comments.
+            pixels = ImageOps.exif_transpose(image).convert("RGB")
+            pixels.info.clear()
+            photo = jpeg_bytes(pixels, 88)
+            if not thumbnail:
+                return photo, None
+            pixels.thumbnail((160, 160), Image.Resampling.LANCZOS)
+            return photo, jpeg_bytes(pixels, 80)
     except (ValueError, OSError, binascii.Error, Image.DecompressionBombError) as error:
         raise HTTPException(422, "Das Foto konnte nicht gelesen werden.") from error
+
+
+def save_item_photo(conn, item_id, photo, thumb):
+    if photo is None:
+        conn.execute("DELETE FROM item_photos WHERE item_id=?", (item_id,))
+    else:
+        conn.execute("INSERT OR REPLACE INTO item_photos(item_id, photo, thumb) VALUES (?,?,?)",
+                     (item_id, photo, thumb))
 
 
 def require_revision(if_match: Annotated[str | None, Header(description='Version des Eintrags, z. B. "1"')] = None):
@@ -104,7 +125,7 @@ def place_key(conn, name, exclude_id=None):
 
 def create_app(db_path: Path, *, ingress: bool = True):
     db.initialize(db_path)
-    app = FastAPI(title="Sortlist", version="0.2.0", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.3.0", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False)
 
     @app.middleware("http")
@@ -158,6 +179,18 @@ def create_app(db_path: Path, *, ingress: bool = True):
                 raise HTTPException(404, "Kein Foto vorhanden.")
             return Response(row["photo"], media_type="image/jpeg")
 
+    @app.get("/api/items/{item_id}/photo")
+    def item_photo(item_id: int, thumbnail: bool = False):
+        if not 1 <= item_id <= MAX_ID:
+            raise HTTPException(404, "Eintrag nicht gefunden.")
+        query = ("SELECT thumb FROM item_photos WHERE item_id=?" if thumbnail
+                 else "SELECT photo FROM item_photos WHERE item_id=?")
+        with db.transaction(db_path) as conn:
+            row = conn.execute(query, (item_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Kein Foto vorhanden.")
+            return Response(row[0], media_type="image/jpeg")
+
     @app.post("/api/places")
     def add_place(place: Place):
         with db.transaction(db_path, write=True) as conn:
@@ -187,7 +220,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
 
     @app.post("/api/boxes")
     def add_box(box: Box):
-        photo = photo_bytes(box.img)
+        photo, _ = photo_bytes(box.img)
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "places", box.loc)
             if conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0] >= 99999:
@@ -199,7 +232,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
     @app.put("/api/boxes/{code}")
     def edit_box(code: str, box: Box, revision: Revision):
         key = number(code)
-        photo = photo_bytes(box.img)
+        photo, _ = photo_bytes(box.img)
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "boxes", key, revision)
             ensure_record(conn, "places", box.loc)
@@ -222,20 +255,26 @@ def create_app(db_path: Path, *, ingress: bool = True):
     @app.post("/api/items")
     def add_item(item: Item):
         key = number(item.box)
+        photo, thumb = photo_bytes(item.img, thumbnail=True)
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "boxes", key)
             cursor = conn.execute("INSERT INTO items(box_id,name,quantity,note) VALUES (?,?,?,?)",
                                   (key, item.name, item.n, item.note))
+            if photo is not None:
+                save_item_photo(conn, cursor.lastrowid, photo, thumb)
             return db.result(conn, cursor.lastrowid)
 
     @app.put("/api/items/{item_id}")
     def edit_item(item_id: int, item: Item, revision: Revision):
         key = number(item.box)
+        photo, thumb = photo_bytes(item.img, thumbnail=True)
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
             ensure_record(conn, "boxes", key)
             conn.execute("UPDATE items SET box_id=?, name=?, quantity=?, note=?, rev=rev+1 WHERE id=?",
                          (key, item.name, item.n, item.note, item_id))
+            if item.img is not None:
+                save_item_photo(conn, item_id, photo, thumb)
             return db.result(conn, item_id)
 
     @app.delete("/api/items/{item_id}")
