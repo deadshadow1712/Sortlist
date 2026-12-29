@@ -35,7 +35,7 @@ function loadPaper() {
 export function createPrintOptions({icon, modal, close}) {
   let {current, saved, favorites} = loadPaper()
   let skip = 0
-  let root, codes, download
+  let root, boxes, download
   const get = selector => root.querySelector(selector)
 
   function savePaper() {
@@ -49,7 +49,7 @@ export function createPrintOptions({icon, modal, close}) {
     if (next.id === 'custom') saved = next
     skip = 0
     savePaper()
-    mount(root, codes, download)
+    mount(root, boxes, download)
     get('#label-format').focus({preventScroll:true})
   }
 
@@ -130,7 +130,7 @@ export function createPrintOptions({icon, modal, close}) {
 
   function mount(node, selected, button) {
     root = node
-    codes = selected
+    boxes = selected
     download = button
     const total = capacity(current)
     root.innerHTML = `<div class="label-controls">
@@ -184,7 +184,7 @@ export function createPrintOptions({icon, modal, close}) {
       current.cutLines ? 'mit Schnittlinien' : current.columns + ' × ' + current.rows + ' Felder'
     ].filter(Boolean).join(' · ')
     const input = get('#label-skip')
-    input.oninput = () => update(codes)
+    input.oninput = () => update(boxes)
     get('.label-step button:first-child').onclick = () => move(-1)
     get('.label-step button:last-child').onclick = () => move(1)
     const grid = get('#label-grid')
@@ -195,17 +195,17 @@ export function createPrintOptions({icon, modal, close}) {
       slot.dataset.slot = index
       slot.onclick = () => {
         input.value = index
-        update(codes)
+        update(boxes)
       }
       grid.append(slot)
     }
-    update(codes)
+    update(boxes)
   }
 
   function move(delta) {
     const input = get('#label-skip')
     input.value = Math.max(0, Math.min(capacity(current)-1, skip+delta))
-    update(codes)
+    update(boxes)
     const first = get('[data-slot="'+skip+'"]')
     const grid = get('#label-grid')
     if (first.offsetTop < grid.scrollTop || first.offsetTop + first.offsetHeight > grid.scrollTop + grid.clientHeight) {
@@ -214,12 +214,12 @@ export function createPrintOptions({icon, modal, close}) {
   }
 
   function update(selected) {
-    codes = selected
+    boxes = selected
     const input = get('#label-skip')
     const total = capacity(current)
     const valid = input.validity.valid && Number.isInteger(input.valueAsNumber)
     if (valid) skip = input.valueAsNumber
-    const count = codes.length
+    const count = boxes.length
     const pages = count ? Math.ceil((skip + count) / total) : 0
     const status = get('#label-start')
     input.setAttribute('aria-invalid', !valid)
@@ -233,7 +233,7 @@ export function createPrintOptions({icon, modal, close}) {
     download.disabled = !valid || !count
     for (const slot of get('#label-grid').children) {
       const i = Number(slot.dataset.slot)
-      const code = valid && i >= skip ? codes[i-skip] : null
+      const code = valid && i >= skip ? boxes[i-skip]?.code : null
       slot.className = valid && i < skip ? 'skipped' : code ? 'used' : ''
       slot.textContent = code || i+1
       slot.setAttribute('aria-label', 'Ab Feld ' + (i+1) + ' drucken' + (code ? ' · ' + code : ''))
@@ -244,9 +244,9 @@ export function createPrintOptions({icon, modal, close}) {
 
   function pdf() {
     if (download.disabled) return
-    const blob = buildLabels(codes, current, skip)
+    const blob = buildLabels(boxes, current, skip)
     const name = current.id === 'custom' ? 'Eigenes-Format' : current.id
-    return {blob, filename:'Sortlist-' + name + '-' + (codes.length===1 ? codes[0] : 'Kisten') + '.pdf'}
+    return {blob, filename:'Sortlist-' + name + '-' + (boxes.length===1 ? boxes[0].code : 'Kisten') + '.pdf'}
   }
 
   return {mount, update, pdf}

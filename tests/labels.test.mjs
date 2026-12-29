@@ -41,9 +41,23 @@ test('Avery 3490 verteilt 25 Kisten auf zwei A4-Seiten mit lesbaren QR-Codes', a
   assert.deepEqual(labels.map(m => readQR(m[1])), ids.map(id => 'sortlist:v1:' + id))
 })
 
+test('Das Etikett zeigt die Nummer am Lagerort, der QR-Code behält die Kisten-ID', async () => {
+  for (const code of ['DK01', 'MK02']) {
+    const pdf = await buildLabels([{ id: 'K11', code }]).text()
+    assert.ok(pdf.includes('(' + code + ') Tj'))
+    assert.doesNotMatch(pdf, /\(K11\) Tj/)
+    const [, path] = pdf.match(/ cm\n([\s\S]*?)\nf\nQ\n/)
+    assert.equal(readQR(path), 'sortlist:v1:K11')
+  }
+})
+
 test('Leere Auswahl und ungültige Kistenkennung werden abgewiesen', () => {
   assert.throws(() => buildLabels([]), /Keine Kisten/)
   assert.throws(() => buildLabels(['K01)']), /Ungültige Kistenkennung/)
+  for (const box of [
+    null, { id: 'K11' }, { code: 'DK01' }, { id: 'K11)', code: 'DK01' },
+    { id: 'K11', code: 'DK01)' }, { id: 'K11', code: 'Ä01' }, { id: 'K11', code: 'X'.repeat(17) }
+  ]) assert.throws(() => buildLabels([box]), /Ungültige Kistenkennung/)
 })
 
 const mm = points => Number(points) * 25.4 / 72

@@ -28,19 +28,32 @@ export function validateLayout(layout) {
   return layout
 }
 
-function label(code, index, layout) {
+// Original labels used the same string for the QR payload and printed text.
+function labelData(entry) {
+  if (typeof entry === 'string' && /^[A-Za-z0-9_-]{1,16}$/.test(entry)) {
+    return { id: entry, code: entry }
+  }
+  const { id, code } = entry ?? {}
+  if (typeof id !== 'string' || !/^K(?:0[1-9]|[1-9][0-9]{1,4})$/.test(id) ||
+      typeof code !== 'string' || !/^[A-Z0-9]{1,16}$/.test(code)) {
+    throw new Error('Ungültige Kistenkennung.')
+  }
+  return { id, code }
+}
+
+function label({ id, code }, index, layout) {
   const { paperHeight, columns, width, height, left, top, gapX, gapY } = layout
   // Count slots from the top left, then switch to PDF coordinates at the centre.
   const cx = left + (index % columns) * (width + gapX) + width / 2
   const cy = paperHeight - top - Math.floor(index / columns) * (height + gapY) - height / 2
   // The wide design preserves the original 3490 geometry. Narrow labels put
-  // the ID below the QR code. Both reserve at least four clear modules per side.
+  // the number below the QR code. Both reserve at least four clear modules per side.
   const stacked = width < height * 1.6
   const unit = Math.min(width / (stacked ? 28 : 64), height / 36, 2.5)
   const x = cx - (stacked ? 10 : 28) * unit
   const y = cy - (stacked ? 6 : 11) * unit
   const symbol = qr(0, 'Q')
-  symbol.addData('sortlist:v1:' + code, 'Byte')
+  symbol.addData('sortlist:v1:' + id, 'Byte')
   symbol.make()
   const n = symbol.getModuleCount()
   const scale = pt((stacked ? 20 : 22) * unit / n)
@@ -85,30 +98,26 @@ function label(code, index, layout) {
 }
 
 // The first sheet may be partly used. Every subsequent sheet starts at slot 0.
-export function buildLabels(codes, layout = defaultFormat, skip = 0) {
+export function buildLabels(selection, layout = defaultFormat, skip = 0) {
   validateLayout(layout)
   const capacity = layout.columns * layout.rows
   if (!Number.isInteger(skip) || skip < 0 || skip >= capacity) {
     throw new Error('Wähle ein freies Startfeld auf dem ersten Bogen.')
   }
-  if (!Array.isArray(codes) || !codes.length) throw new Error('Keine Kisten ausgewählt.')
-  for (const code of codes) {
-    if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{1,16}$/.test(code)) {
-      throw new Error('Ungültige Kistenkennung.')
-    }
-  }
+  if (!Array.isArray(selection) || !selection.length) throw new Error('Keine Kisten ausgewählt.')
+  const boxes = Array.from(selection, labelData)
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>',
     '',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'
   ]
   const pages = []
-  for (let start = 0; start < codes.length;) {
+  for (let start = 0; start < boxes.length;) {
     const id = objects.length + 1
     pages.push(id + ' 0 R')
     const first = start === 0 ? skip : 0
-    const page = codes.slice(start, start + capacity - first)
-    const stream = page.map((code, i) => label(code, first + i, layout)).join('')
+    const page = boxes.slice(start, start + capacity - first)
+    const stream = page.map((box, i) => label(box, first + i, layout)).join('')
     start += page.length
     objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pt(layout.paperWidth) + ' ' + pt(layout.paperHeight) +
       '] /Resources << /Font << /F1 3 0 R >> >> /Contents ' + (id + 1) + ' 0 R >>')

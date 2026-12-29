@@ -9,7 +9,13 @@
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten für den PDF-Druck aus.
 
-Jeder QR-Code enthält eine dauerhafte Kistennummer. Beim Umbenennen oder Verschieben bleibt sie gleich. Nach dem Löschen einer leeren Kiste wird ihre Nummer nie wieder vergeben.
+## Kistennummern
+
+Sortlist nimmt die Anfangsbuchstaben des ersten und letzten Wortes im Lagerort. „Dominik Keller“ ergibt **DK01**, **DK02** und so weiter. Bei „Keller“ reicht **K**. Ist das Kürzel vergeben, ergänzt Sortlist einen Buchstaben, etwa **DKA**. Unter **Lagerorte** siehst du die Kürzel.
+
+Beim Verschieben erhält die Kiste die nächste Nummer am Zielort. Auch wenn du einen Lagerort umbenennst und sich sein Kürzel ändert, bekommen die zugehörigen Kisten neue Nummern. Vergebene Nummern bleiben reserviert.
+
+**Alte Etiketten funktionieren weiterhin.** Der QR-Code bleibt mit derselben Kiste verknüpft. Tippe bei manueller Eingabe die aktuelle Nummer ein. Drucke das Etikett bei Bedarf neu, damit der Text zur neuen Nummer passt.
 
 ## Etiketten drucken
 
@@ -45,6 +51,6 @@ Bei unterbrochener Verbindung kann eine Bestätigung fehlen, obwohl die Änderun
 
 Die App speichert Orte, Kisten, Gegenstände und Fotos in `/data/sortlist/inventory.sqlite3`. Sichere die App samt Daten über Home Assistant. Die separate Browser-Vorschau behält ihren eigenen Stand. Sortlist übernimmt daraus keine Beispieldaten oder lokalen Änderungen.
 
-Bei einem Update von 0.2.0 erweitert Sortlist die vorhandene Datenbank automatisch. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
+Beim ersten Start mit Lagerortkürzeln erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
 
 Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport.

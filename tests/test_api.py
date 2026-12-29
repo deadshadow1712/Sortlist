@@ -70,6 +70,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(initial["last"], 10)
         self.assertEqual(find(initial["places"], 1)["name"], "Keller")
         self.assertEqual([b["id"] for b in initial["boxes"]], [f"K{i:02}" for i in range(1, 11)])
+        self.assertTrue(all(b["code"] == b["id"] for b in initial["boxes"]))
+        self.assertEqual(find(initial["places"], 1)["next_code"], "K11")
         self.assertTrue(all(b["loc"] == 1 and not b["items"] for b in initial["boxes"]))
         headers = {"If-None-Match": f'"{initial["version"]}"'}
         cached = self.client.get("/api/inventory", headers=headers)
@@ -90,6 +92,65 @@ class InventoryTests(unittest.TestCase):
             response = reopened.post("/api/boxes", json={"name": "Video", "loc": 1})
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["id"], "K11")
+            self.assertEqual(find(response.json()["inventory"]["boxes"], "K11")["code"], "K11")
+
+    def test_move_allocates_next_local_code_and_keeps_qr_id_contents_and_photo(self):
+        source, _ = self.write("POST", "places", {"name": "Dominik Keller"})
+        target, _ = self.write("POST", "places", {"name": "Marleen im Keller"})
+        key, state = self.write("POST", "boxes", {"name": "Kabel", "loc": source, "img": jpeg()})
+        original = find(state["boxes"], key)
+        self.assertEqual(original["code"], "DK01")
+        photo = self.client.get(original["img"])
+        self.assertEqual(photo.status_code, 200)
+        item, _ = self.write("POST", "items", {**ITEM, "box": key})
+        other, state = self.write("POST", "boxes", {"name": "Audio", "loc": target})
+        self.assertEqual(find(state["boxes"], other)["code"], "MK01")
+        self.assertEqual(find(state["places"], target)["next_code"], "MK02")
+        props = {"name": "Video", "loc": target}
+        _, state = self.write("PUT", f"boxes/{key}", props, find(state["boxes"], key))
+        moved = find(state["boxes"], key)
+        self.assertEqual(moved["code"], "MK02")
+        self.assertEqual(item_in(state, key, item)["n"], 3)
+        self.assertEqual(self.client.get(moved["img"]).content, photo.content)
+        _, state = self.write("PUT", f"boxes/{key}", {**props, "name": "HDMI"}, moved)
+        self.assertEqual(find(state["boxes"], key)["code"], "MK02")
+        self.assertEqual(find(state["places"], source)["next_code"], "DK02")
+        self.assertEqual(find(state["places"], target)["next_code"], "MK03")
+        with TestClient(create_app(self.path), client=SUPERVISOR) as reopened:
+            self.assertEqual(self.read(reopened), state)
+
+    def test_duplicate_initials_and_renaming_a_populated_place(self):
+        first, _ = self.write("POST", "places", {"name": "Dominik Keller"})
+        second, state = self.write("POST", "places", {"name": "Dach Kammer"})
+        prefix = find(state["places"], second)["prefix"]
+        self.assertNotEqual(prefix, "DK")
+        one, _ = self.write("POST", "boxes", {"name": "Audio", "loc": first})
+        two, state = self.write("POST", "boxes", {"name": "Video", "loc": second})
+        self.assertEqual(find(state["boxes"], one)["code"], "DK01")
+        self.assertEqual(find(state["boxes"], two)["code"], prefix + "01")
+        _, state = self.write("PUT", f"places/{first}", {"name": "Dominik Büro"},
+                              find(state["places"], first))
+        self.assertEqual(find(state["boxes"], one)["code"], "DB01")
+        self.assertEqual(find(state["boxes"], two)["code"], prefix + "01")
+
+    def test_concurrent_boxes_get_different_numbers_and_do_not_reuse_deleted_codes(self):
+        loc, _ = self.write("POST", "places", {"name": "Über dem Büro"})
+        start = Barrier(2, timeout=10)
+
+        def add(client):
+            start.wait()
+            response = client.post("/api/boxes", json={"name": "USB", "loc": loc})
+            self.assertEqual(response.status_code, 200, response.text)
+            data = response.json()
+            return find(data["inventory"]["boxes"], data["id"])
+
+        with TestClient(create_app(self.path), client=SUPERVISOR) as second:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first, last = sorted(pool.map(add, [self.client, second]), key=lambda b: b["code"])
+        self.assertEqual([first["code"], last["code"]], ["UB01", "UB02"])
+        self.write("DELETE", "boxes/" + last["id"], record=last)
+        key, state = self.write("POST", "boxes", {"name": "LAN", "loc": loc})
+        self.assertEqual(find(state["boxes"], key)["code"], "UB03")
 
     def test_move_and_remove_records_without_orphans(self):
         loc, state = self.write("POST", "places", {"name": "Büro"})
@@ -192,6 +253,8 @@ class InventoryTests(unittest.TestCase):
             migrated = self.read(client)
             self.assertEqual((migrated["version"], migrated["last"], len(migrated["boxes"])), (12, 10, 9))
             box = find(migrated["boxes"], "K01")
+            self.assertEqual(box["code"], "K01")
+            self.assertEqual(find(migrated["places"], 1)["next_code"], "K11")
             self.assertEqual((box["name"], box["loc"]), ("Kabel", 1))
             self.assertEqual(client.get(box["img"]).content, box_photo)
             item = item_in(migrated, "K01", 7)
@@ -203,6 +266,28 @@ class InventoryTests(unittest.TestCase):
             state = self.read(reopened)
             self.assertEqual(state, saved.json()["inventory"])
             self.assertEqual(reopened.get(item_in(state, "K01", 7)["img"]).status_code, 200)
+
+    def test_version_two_upgrade_numbers_existing_boxes_per_place_only_once(self):
+        path = self.path.with_name("v2.sqlite")
+        baseline = Path(__file__).resolve().parents[1] / "sortlist" / "schema.sql"
+        with closing(sqlite3.connect(path)) as conn:
+            conn.executescript(baseline.read_text(encoding="utf-8"))
+            conn.executescript("""
+                CREATE TABLE item_photos (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    item_id INTEGER UNIQUE NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                    photo BLOB NOT NULL, thumb BLOB NOT NULL);
+                INSERT INTO places(id, name, name_key) VALUES (2, 'Dominik Keller', 'dominik keller');
+                UPDATE boxes SET place_id=2 WHERE id IN (3, 8);
+                PRAGMA user_version=2;
+            """)
+        with TestClient(create_app(path), client=SUPERVISOR) as client:
+            state = self.read(client)
+            self.assertEqual(find(state["boxes"], "K03")["code"], "DK01")
+            self.assertEqual(find(state["boxes"], "K04")["code"], "K04")
+            self.assertEqual(find(state["boxes"], "K08")["code"], "DK02")
+            self.assertEqual(find(state["places"], 2)["next_code"], "DK03")
+        with TestClient(create_app(path), client=SUPERVISOR) as reopened:
+            self.assertEqual(self.read(reopened), state)
 
     def test_item_photo_and_thumbnail_are_oriented_private_and_stable(self):
         exif = Image.Exif()
