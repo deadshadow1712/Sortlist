@@ -386,6 +386,16 @@ class InventoryTests(unittest.TestCase):
         self.write("PUT", "items/123/favorite", {"favorite": True}, item, status=404)
         self.assertEqual(self.read(), state)
 
+    def test_only_new_items_without_a_quantity_field_default_to_one(self):
+        data = {"box": "K01", "name": "Kabel"}
+        for fields, expected in (({}, 1), ({"n": None}, None), ({"n": 0}, 0), ({"n": 7}, 7)):
+            with self.subTest(fields=fields):
+                key, state = self.write("POST", "items", {**data, **fields})
+                record = item_in(state, "K01", key)
+                self.assertEqual(record["n"], expected)
+                self.write("PUT", f"items/{key}", data, record, status=422)
+                self.assertEqual(self.read(), state)
+
     def test_invalid_or_impossible_quantities_leave_inventory_intact(self):
         initial = self.read()
         for n in (-1, 100000, 1.5):

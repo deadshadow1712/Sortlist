@@ -51,6 +51,26 @@ class Duplicates(unittest.TestCase):
         self.matches = self.form.locator(".duplicate")
         return page
 
+    def test_new_item_default_quantity(self):
+        page = self.open_form([{"box": "K01", "name": "Kabel", "n": 0}], mobile=True)
+        qty = self.form.locator('[name="qty"]')
+        save = self.form.locator("button[type=submit]")
+        expect(qty).to_have_value("1")
+        self.name.fill("Adapter")
+        save.tap()
+        page.locator('#sheet [data-action="newitem"]').tap()
+        expect(qty).to_have_value("1")
+        self.name.fill("Schrauben")
+        qty.clear()
+        save.tap()
+        for name, value in (("Schrauben", ""), ("Kabel", "0")):
+            page.locator("#sheet .rowbody").filter(has_text=name).tap()
+            expect(qty).to_have_value(value)
+            save.tap()
+        expect(page.locator("#sheet .inside .row")).to_have_count(3)
+        items = page.request.get(self.url + "api/inventory").json()["boxes"][0]["items"]
+        self.assertEqual({i["name"]: i["n"] for i in items}, {"Adapter": 1, "Schrauben": None, "Kabel": 0})
+
     def test_mobile_add_from_footer_of_long_box(self):
         items = [{"box": "K02", "name": f"Kabel {i}", "n": 1} for i in range(25)]
         page = self.open_box("K02", items, mobile=True)

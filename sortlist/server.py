@@ -63,16 +63,23 @@ class BoxBatch(Form):
     names: list[BoxName] = Field(min_length=2, max_length=100)
 
 
+Quantity = Annotated[int, Field(ge=0, le=99999)] | None
+
+
 class Item(PhotoForm):
     box: str
     name: str = Field(min_length=1, max_length=100)
-    n: Annotated[int, Field(ge=0, le=99999)] | None
+    n: Quantity
     note: str = Field(default="", max_length=200)
     favorite: bool = False
     category: str = Field(default="", max_length=45)
     connector_a: str = Field(default="", max_length=40)
     connector_b: str = Field(default="", max_length=40)
     length_cm: Annotated[int, Field(ge=1, le=999999)] | None = None
+
+
+class NewItem(Item):
+    n: Quantity = 1
 
 
 class Favorite(Form):
@@ -217,7 +224,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="Sortlist", version="0.5.3", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.5.3.1", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
 
     def reject_request(request: Request) -> Response | None:
@@ -364,7 +371,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             return trash.archive(conn, "box", key)
 
     @app.post("/api/items")
-    def add_item(item: Item):
+    def add_item(item: NewItem):
         key = number(item.box)
         photo, thumb = photo_bytes(item.img, thumbnail=True)
         with db.transaction(db_path, write=True) as conn:
