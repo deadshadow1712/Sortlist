@@ -1,4 +1,4 @@
-import qr from './lib/encode.mjs'
+import { boxSymbol } from './box-links.js'
 import { defaultFormat } from './formats.js'
 
 const pointsPerMm = 72 / 25.4
@@ -89,7 +89,7 @@ function fitName(name, width, height, maxSize) {
 }
 
 // Both the browser and the optional PDF use this geometry (mm from top left).
-function label({ id, code, name }, index, layout) {
+function label({ id, code, name }, index, layout, slug) {
   const { columns, width, height, left, top, gapX, gapY } = layout
   const cx = left + (index % columns) * (width + gapX) + width / 2
   const cy = top + Math.floor(index / columns) * (height + gapY) + height / 2
@@ -98,9 +98,7 @@ function label({ id, code, name }, index, layout) {
   const unit = Math.min(width / (stacked ? 28 : 64), height / 36, 2.5)
   const x = cx - (stacked ? 10 : 28) * unit
   const y = cy - (stacked ? 14 : 11) * unit
-  const symbol = qr(0, 'Q')
-  symbol.addData('sortlist:v1:' + id, 'Byte')
-  symbol.make()
+  const symbol = boxSymbol(id, slug)
   const n = symbol.getModuleCount()
   const scale = (stacked ? 20 : 22) * unit / n
   const runs = []
@@ -143,7 +141,7 @@ function label({ id, code, name }, index, layout) {
 }
 
 // Only the first sheet can start part-way through.
-function sheets(selection, layout, skip) {
+function sheets(selection, layout, skip, slug) {
   validateLayout(layout)
   const capacity = layout.columns * layout.rows
   if (!Number.isInteger(skip) || skip < 0 || skip >= capacity) {
@@ -155,7 +153,7 @@ function sheets(selection, layout, skip) {
   for (let start = 0; start < boxes.length;) {
     const first = start === 0 ? skip : 0
     const page = boxes.slice(start, start + capacity - first)
-    pages.push(page.map((box, i) => label(box, first + i, layout)))
+    pages.push(page.map((box, i) => label(box, first + i, layout, slug)))
     start += page.length
   }
   return pages
@@ -167,9 +165,9 @@ function svg(tag, attributes) {
   return node
 }
 
-export function previewPages(selection, layout, skip) {
+export function previewPages(selection, layout, skip, slug) {
   const { paperWidth, paperHeight } = layout
-  return sheets(selection, layout, skip).map((page, index) => {
+  return sheets(selection, layout, skip, slug).map((page, index) => {
     const sheet = svg('svg', { class: 'print-page', viewBox: '0 0 ' + paperWidth + ' ' + paperHeight,
       width: paperWidth + 'mm', height: paperHeight + 'mm', 'aria-label': 'Seite ' + (index + 1) })
     for (const { cut, symbol, texts, rule } of page) {
@@ -249,7 +247,7 @@ function pdfLabel({ cut, symbol, texts, rule }, paperHeight) {
   return commands.join('\n') + '\n'
 }
 
-export function buildLabels(selection, layout = defaultFormat, skip = 0) {
+export function buildLabels(selection, layout = defaultFormat, skip = 0, slug) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>',
     '',
@@ -257,7 +255,7 @@ export function buildLabels(selection, layout = defaultFormat, skip = 0) {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
   ]
   const pages = []
-  for (const page of sheets(selection, layout, skip)) {
+  for (const page of sheets(selection, layout, skip, slug)) {
     const id = objects.length + 1
     pages.push(id + ' 0 R')
     const stream = page.map(box => pdfLabel(box, layout.paperHeight)).join('')
