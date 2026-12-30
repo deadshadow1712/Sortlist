@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.5.1
+
+- **Neue Kiste** schlägt die kleinste freie Nummer am Lagerort vor. Du kannst die Zahl neben dem Kürzel ändern. Bereits vergebene Nummern sind gesperrt.
+- **Mehrere** füllt Lücken in aufsteigender Reihenfolge. Sind DK01 und DK03 belegt, bekommen die ersten beiden neuen Kisten DK02 und DK04.
+- Gelöschte Nummern sind sofort wieder frei. Beim Wiederherstellen bleibt die bisherige Nummer erhalten, sofern sie noch frei ist. Andernfalls bekommt die Kiste die kleinste freie Nummer.
+- Vorhandene Kisten und QR-Codes bleiben unverändert. Für eine neu angelegte Kiste brauchst du auch bei gleicher Nummer ein neues Etikett.
+
 ## 0.5.0
 
 - Neue QR-Codes aus Home Assistant enthalten einen App-Link direkt zur Kiste. Scanne den Code mit einer kompatiblen Handykamera und tippe auf den Link. **Scannen** in Sortlist liest auch bisherige Etiketten. Codes aus Sortlist Test führen zum getrennten Testbestand.
