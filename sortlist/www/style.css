@@ -139,6 +139,22 @@ body.locked{overflow:hidden}
 .wide{width:100%;min-height:46px}
 form{display:flex;flex-direction:column;gap:18px}
 .number-preview{margin-top:-10px;color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
+#boxform [hidden]{display:none}
+.box-mode{display:flex;gap:4px;padding:4px;background:var(--soft);border-radius:13px}
+.box-mode button{flex:1;min-height:40px;border-radius:10px;color:var(--sub)}
+.box-mode [aria-pressed=true]{color:var(--blue);background:white;box-shadow:0 1px 5px #152b5621}
+#box-batch{margin:0;padding:0;min-width:0;border:0;display:grid;gap:14px}
+#box-batch>p{font-size:13px;color:var(--sub)}
+#box-count{width:63px;height:42px;border:0;border-inline:1px solid var(--line);border-radius:0;text-align:center;padding:0 4px;appearance:textfield;font-weight:600}
+#box-count::-webkit-inner-spin-button,#box-count::-webkit-outer-spin-button{appearance:none}
+.box-range,.batch-created strong{color:var(--blue);background:var(--pale);font-variant-numeric:tabular-nums;font-size:17px;font-weight:660;border-radius:11px;text-align:center;padding:13px}
+.box-range.label-error{background:#fff2f4;font-weight:500}
+.box-names>div{max-height:min(34dvh,245px);overflow:auto;padding:6px;display:grid;gap:8px;overscroll-behavior:contain}
+#box-batch .box-names label:not([hidden]){display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+.box-names label span{min-width:54px}
+.box-names label input{margin:0}
+.batch-created{display:grid;gap:12px}
+.batch-created .sub{justify-content:center;overflow-wrap:anywhere;margin:0 0 6px}
 form label:not(.outline){display:block;font-size:14px;font-weight:580;letter-spacing:-.12px}
 form input,select{width:100%;border:1px solid #d6deea;background:#fff;border-radius:10px;height:46px;padding:0 13px;font-size:16px;font-weight:430;display:block}
 form label>input,.select{margin-top:7px}
@@ -426,13 +442,13 @@ body[aria-busy=true] #sheet form .primary,body[aria-busy=true] #confirm{cursor:p
 @media(hover:hover){.favorite:hover{background:#fffaea;color:#ad6800}}
 .rowbody .item-meta{color:#3459ac;font-weight:500}
 .rowbody .art.mini{flex:none}
-.cable-details{border:1px solid var(--line);border-radius:11px;background:#f8faff;padding:0 12px}
-.cable-details summary{display:flex;gap:9px;align-items:center;font-size:14px;min-height:45px;font-weight:570;list-style:none;cursor:pointer}
-.cable-details summary::-webkit-details-marker{display:none}
-.cable-details summary svg{color:var(--blue)}
-.cable-details summary svg:last-child{margin-left:auto}
-.cable-details[open] summary svg:last-child{transform:rotate(180deg)}
-.cable-details[open]{padding-bottom:13px}
+:is(.cable-details,.box-names){border:1px solid var(--line);border-radius:11px;background:#f8faff;padding:0 12px}
+:is(.cable-details,.box-names) summary{display:flex;gap:9px;align-items:center;font-size:14px;min-height:45px;font-weight:570;list-style:none;cursor:pointer}
+:is(.cable-details,.box-names) summary::-webkit-details-marker{display:none}
+:is(.cable-details,.box-names) summary svg{color:var(--blue)}
+:is(.cable-details,.box-names) summary svg:last-child{margin-left:auto}
+:is(.cable-details,.box-names)[open] summary svg:last-child{transform:rotate(180deg)}
+:is(.cable-details,.box-names)[open]{padding-bottom:13px}
 .cable-details .cable-ends{margin:6px 0 13px}
 .cable-ends{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .cable-ends label{min-width:0}

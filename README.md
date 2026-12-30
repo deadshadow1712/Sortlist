@@ -4,7 +4,9 @@ Kisten und Gegenstände finden, Stückzahlen ändern und QR-Etiketten drucken. D
 
 Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Nummerierung mit **DK01**. Beim Verschieben ändert sich die sichtbare Nummer, der QR-Code bleibt gültig.
 
-**Version 0.5.0** ergänzt [Favoriten, eigene Kategorien, die Suche mit Synonymen und einen Kabelfinder](sortlist/DOCS.md#gegenstände-finden). Wähle etwa USB-C und HDMI mit einer Mindestlänge von 2 Metern. Die Reihenfolge der Anschlüsse ist egal.
+**Version 0.5.0** lässt dich [mehrere Kisten auf einmal anlegen](sortlist/DOCS.md#mehrere-kisten-anlegen) und direkt die passenden Etiketten vorbereiten. Jeder Name ist optional.
+
+Mit [Favoriten, eigenen Kategorien, der Suche mit Synonymen und dem Kabelfinder](sortlist/DOCS.md#gegenstände-finden) findest du deine Gegenstände. Wähle etwa USB-C und HDMI mit einer Mindestlänge von 2 Metern. Die Reihenfolge der Anschlüsse ist egal.
 
 Beim Anlegen zeigt Sortlist passende Gegenstände in anderen Kisten an. Du kannst den Bestand erhöhen oder einen neuen Eintrag anlegen. Gelöschte Einträge lassen sich zehn Sekunden lang direkt zurückholen und bleiben bis zu 30 Tage im [Papierkorb](sortlist/DOCS.md#papierkorb).
 

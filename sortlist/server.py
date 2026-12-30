@@ -42,9 +42,18 @@ class PhotoForm(Form):
     img: str | Annotated[int, Field(ge=-1, le=-1)] | None = None
 
 
+BoxName = Annotated[str, Field(max_length=55)]
+
+
 class Box(PhotoForm):
-    name: str = Field(max_length=55)
+    name: BoxName
     loc: int = Field(ge=1, le=MAX_ID)
+
+
+class BoxBatch(Form):
+    loc: int = Field(ge=1, le=MAX_ID)
+    next_code: str = Field(pattern=r"^[A-Z]+[0-9]{2,}$", max_length=18)
+    names: list[BoxName] = Field(min_length=2, max_length=100)
 
 
 class Item(PhotoForm):
@@ -140,6 +149,23 @@ def place_key(conn, name, exclude_id=None):
     if row and row["id"] != exclude_id:
         raise HTTPException(409, "Dieser Lagerort existiert bereits.")
     return key
+
+
+def insert_boxes(conn, loc, names, *, next_code=None, photo=None):
+    ensure_record(conn, "places", loc)
+    last = conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0]
+    if last + len(names) > 99999:
+        raise HTTPException(409, "Für diese Anzahl sind nicht mehr genug Kistennummern frei.")
+    ids = []
+    for name in names:
+        code = db.allocate_code(conn, loc)
+        # A stale preview rolls back the allocation along with the whole transaction.
+        if not ids and next_code is not None and code != next_code:
+            raise HTTPException(409, "Die nächste Kistennummer hat sich geändert. Bitte lade den Bestand neu.")
+        cursor = conn.execute("INSERT INTO boxes(name,place_id,photo,code) VALUES (?,?,?,?)",
+                              (name, loc, photo, code))
+        ids.append(db.box_code(cursor.lastrowid))
+    return ids
 
 
 def browser_headers():
@@ -288,12 +314,14 @@ def create_app(db_path: Path, *, ingress: bool = True):
     def add_box(box: Box):
         photo, _ = photo_bytes(box.img)
         with db.transaction(db_path, write=True) as conn:
-            ensure_record(conn, "places", box.loc)
-            if conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0] >= 99999:
-                raise HTTPException(409, "Alle fünfstelligen Kistennummern sind vergeben.")
-            cursor = conn.execute("INSERT INTO boxes(name,place_id,photo,code) VALUES (?,?,?,?)",
-                                  (box.name, box.loc, photo, db.allocate_code(conn, box.loc)))
-            return db.result(conn, db.box_code(cursor.lastrowid))
+            box_id, = insert_boxes(conn, box.loc, [box.name], photo=photo)
+            return db.result(conn, box_id)
+
+    @app.post("/api/boxes/batch")
+    def add_boxes(batch: BoxBatch):
+        with db.transaction(db_path, write=True) as conn:
+            ids = insert_boxes(conn, batch.loc, batch.names, next_code=batch.next_code)
+            return {"ids": ids, "inventory": db.changed_snapshot(conn)}
 
     @app.put("/api/boxes/{code}")
     def edit_box(code: str, box: Box, revision: Revision):
