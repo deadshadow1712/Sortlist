@@ -217,7 +217,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="Sortlist", version="0.5.1", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.5.2", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
 
     def reject_request(request: Request) -> Response | None:
