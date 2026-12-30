@@ -17,6 +17,15 @@ Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formu
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.
 
+## Mehrere Kisten anlegen
+
+1. Wähle **Neue Kiste → Mehrere** und den Lagerort.
+2. Gib die Anzahl ein oder nutze **−** und **+**. Du kannst 2 bis 100 Kisten auf einmal anlegen. Ist zum Beispiel DK02 die nächste Nummer, zeigt die Vorschau bei zehn Kisten **DK02 – DK11**.
+3. Unter **Namen vergeben (optional)** kannst du einzelne Kisten benennen. Für jedes leere Namensfeld druckt Sortlist eine Schreiblinie. Namen und Fotos kannst du später ergänzen.
+4. Bestätige mit **10 Kisten anlegen**. Über **Etiketten vorbereiten** wählst du anschließend nur die gerade erstellten Kisten zum Drucken aus.
+
+Hat ein anderes Gerät die nächste Nummer inzwischen vergeben, legt Sortlist keine der Kisten an. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
+
 ## Gegenstände finden
 
 Unter **Inhalte** (am Computer **Gegenstände**) siehst du alle Einträge. Tippe auf den Stern in der Liste oder in einer Kiste. Favoriten stehen in beiden Ansichten oben. Der Stern über der Liste blendet die übrigen Gegenstände aus. Diese Favoriten gelten für alle Geräte mit demselben Inventar.

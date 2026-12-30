@@ -146,6 +146,62 @@ class InventoryTests(unittest.TestCase):
             box = find(self.read()["boxes"], second)
             self.assertEqual((box["code"], box["name"]), ("DK02", name))
 
+    def test_box_batch_assigns_numbers_in_order_and_returns_one_snapshot(self):
+        loc, initial = self.write("POST", "places", {"name": "Dominik Keller"})
+        names = ["  USB  ", "   "] + [""] * 97 + ["X" * 55]
+        batch = {"loc": loc, "next_code": "DK01", "names": names}
+        response = self.client.post("/api/boxes/batch", json=batch)
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = response.json()
+        state = saved["inventory"]
+        self.assertEqual(state, self.read())
+        self.assertEqual(state["version"], initial["version"] + 1)
+        self.assertEqual(saved["ids"], [f"K{i}" for i in range(11, 111)])
+        for i, key in enumerate(saved["ids"], 1):
+            box = find(state["boxes"], key)
+            self.assertEqual((box["loc"], box["code"], box["name"]), (loc, f"DK{i:02}", names[i - 1].strip()))
+        self.assertEqual(find(state["places"], loc)["next_code"], "DK101")
+        self.assertEqual(find(state["places"], 1)["next_code"], "K11")
+        self.write("POST", "boxes/batch", batch, status=409)
+        self.assertEqual(self.read(), state)
+
+    def test_invalid_box_batch_does_not_consume_numbers(self):
+        initial = self.read()
+        batch = {"loc": 1, "next_code": "K11", "names": ["", "USB"]}
+        for names in ([], [""], [""] * 101, ["USB", "X" * 56], ["USB", 3], "USB"):
+            self.write("POST", "boxes/batch", {**batch, "names": names}, status=422)
+        for invalid in ({"loc": True}, {"loc": "1"}, {"img": -1}):
+            self.write("POST", "boxes/batch", {**batch, **invalid}, status=422)
+        self.write("POST", "boxes/batch", {"loc": 1, "names": batch["names"]}, status=422)
+        self.write("POST", "boxes/batch", {**batch, "loc": 2}, status=404)
+        self.assertEqual(self.read(), initial)
+
+    def test_box_batch_near_id_limit_is_all_or_nothing(self):
+        with closing(sqlite3.connect(self.path)) as conn:
+            conn.execute("UPDATE sqlite_sequence SET seq=99997 WHERE name='boxes'")
+            conn.commit()
+        initial = self.read()
+        batch = {"loc": 1, "next_code": "K11", "names": ["", ""]}
+        self.write("POST", "boxes/batch", {**batch, "names": [""] * 3}, status=409)
+        self.assertEqual(self.read(), initial)
+        saved = self.client.post("/api/boxes/batch", json=batch)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["ids"], ["K99998", "K99999"])
+
+    def test_two_devices_cannot_save_the_same_box_batch_twice(self):
+        batch = {"loc": 1, "next_code": "K11", "names": ["", ""]}
+        start = Barrier(2, timeout=10)
+
+        def add(client):
+            start.wait()
+            return client.post("/api/boxes/batch", json=batch).status_code
+
+        with TestClient(create_app(self.path), client=SUPERVISOR) as second:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                self.assertEqual(sorted(pool.map(add, [self.client, second])), [200, 409])
+        key, state = self.write("POST", "boxes", {"loc": 1, "name": ""})
+        self.assertEqual((key, find(state["boxes"], key)["code"]), ("K13", "K13"))
+
     def test_move_allocates_next_local_code_and_keeps_qr_id_contents_and_photo(self):
         source, _ = self.write("POST", "places", {"name": "Dominik Keller"})
         target, _ = self.write("POST", "places", {"name": "Marleen im Keller"})

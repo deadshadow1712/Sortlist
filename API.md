@@ -14,12 +14,13 @@ Im Home-Assistant-Betrieb nimmt Sortlist nur Verbindungen vom Supervisor an. Der
 
 ## Änderungen
 
-Eine erfolgreiche Änderung liefert HTTP 200 mit `id` und dem aktualisierten `inventory`. Sende Daten als JSON mit `Content-Type: application/json`. Die maximale Größe beträgt 1 MiB pro Anfrage.
+Eine erfolgreiche Änderung liefert HTTP 200 mit `id` (bei mehreren Kisten `ids`) und dem aktualisierten `inventory`. Sende Daten als JSON mit `Content-Type: application/json`. Die maximale Größe beträgt 1 MiB pro Anfrage.
 
 | Aktion | Pfad | Beispiel für den JSON-Inhalt |
 | --- | --- | --- |
 | Lagerort anlegen | `POST ./api/places` | `{"name":"Büro"}` |
 | Kiste anlegen | `POST ./api/boxes` | `{"name":"USB-Kabel","loc":1}` |
+| Mehrere Kisten anlegen | `POST ./api/boxes/batch` | `{"loc":1,"next_code":"K11","names":["","USB-Kabel",""]}` |
 | Gegenstand anlegen | `POST ./api/items` | `{"box":"K02","name":"HDMI-Kabel","n":3,"note":"2 m"}` |
 | Favorit setzen oder entfernen | `PUT ./api/items/1/favorite` | `{"favorite":true}` oder `{"favorite":false}` |
 | Stückzahl anpassen | `POST ./api/items/1/adjust` | `{"delta":-1}` |
@@ -31,6 +32,12 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` und dem aktualisierten `in
 - Bei Kisten ist `"name": ""` erlaubt. Die Kiste erhält auch ohne Namen eine Nummer und eine feste ID.
 - `box` und der Pfadparameter in `boxes/{code}` verwenden immer die feste Kisten-ID wie `K02`. `loc` ist die numerische ID des Lagerorts.
 - `n` ist eine ganze Zahl von 0 bis 99999 oder `null` für einen Eintrag ohne Mengenzählung. Der Endpunkt `adjust` erlaubt nur +1 oder −1 und addiert direkt zum letzten gespeicherten Wert.
+
+## Mehrere Kisten anlegen
+
+Übernimm für `loc` und `next_code` die ID und die nächste Nummer des gewählten Lagerorts aus `places`. Jeder Eintrag in `names` steht für eine Kiste. Erlaubt sind 2 bis 100 Einträge mit jeweils höchstens 55 Zeichen. Ein leerer Text lässt den Namen frei. Fotos kannst du später einzeln ergänzen.
+
+Der Server speichert alle Kisten gemeinsam und erhöht die Bestandsversion einmal. `ids` enthält die festen Kisten-IDs in der Reihenfolge von `names`. Hat sich die nächste Nummer seit der Vorschau geändert oder reichen die freien IDs nicht aus, liefert die API HTTP 409. Es wird keine Kiste angelegt. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
 
 ## Favoriten, Kategorien und Kabel
 
