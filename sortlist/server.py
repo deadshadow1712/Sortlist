@@ -9,6 +9,7 @@ import re
 import sqlite3
 import unicodedata
 from contextlib import asynccontextmanager, suppress
+from itertools import islice
 from pathlib import Path
 from typing import Annotated
 
@@ -43,6 +44,7 @@ class PhotoForm(Form):
 
 
 BoxName = Annotated[str, Field(max_length=55)]
+LabelCode = Annotated[str, Field(pattern=r"^[A-Z]+(?:0[1-9]|[1-9][0-9]{1,4})$", max_length=18)]
 
 
 class Box(PhotoForm):
@@ -50,9 +52,14 @@ class Box(PhotoForm):
     loc: int = Field(ge=1, le=MAX_ID)
 
 
+class NewBox(Box):
+    code: LabelCode | None = None
+
+
 class BoxBatch(Form):
     loc: int = Field(ge=1, le=MAX_ID)
-    next_code: str = Field(pattern=r"^[A-Z]+[0-9]{2,}$", max_length=18)
+    next_code: LabelCode
+    codes: list[LabelCode] | None = Field(default=None, min_length=2, max_length=100)
     names: list[BoxName] = Field(min_length=2, max_length=100)
 
 
@@ -151,17 +158,25 @@ def place_key(conn, name, exclude_id=None):
     return key
 
 
-def insert_boxes(conn, loc, names, *, next_code=None, photo=None):
+def insert_boxes(conn, loc, names, *, requested=None, next_code=None, preview=None, photo=None):
     ensure_record(conn, "places", loc)
     last = conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0]
     if last + len(names) > 99999:
         raise HTTPException(409, "Für diese Anzahl sind nicht mehr genug Kistennummern frei.")
+    prefix, used = db.place_codes(conn, loc)
+    if requested is not None:
+        if requested.rstrip("0123456789") != prefix:
+            raise HTTPException(409, "Das Kürzel passt nicht zum Lagerort. Bitte lade den Bestand neu.")
+        if requested in used:
+            raise HTTPException(409, f"{requested} ist bereits vergeben. Wähle eine andere Nummer.")
+        codes = [requested]
+    else:
+        codes = list(islice(db.free_codes(prefix, used), len(names)))
+        # A later gap may change even if the first number is still free.
+        if (next_code is not None and codes[0] != next_code) or (preview is not None and codes != preview):
+            raise HTTPException(409, "Die freien Kistennummern haben sich geändert. Bitte lade den Bestand neu.")
     ids = []
-    for name in names:
-        code = db.allocate_code(conn, loc)
-        # A stale preview rolls back the allocation along with the whole transaction.
-        if not ids and next_code is not None and code != next_code:
-            raise HTTPException(409, "Die nächste Kistennummer hat sich geändert. Bitte lade den Bestand neu.")
+    for name, code in zip(names, codes, strict=True):
         cursor = conn.execute("INSERT INTO boxes(name,place_id,photo,code) VALUES (?,?,?,?)",
                               (name, loc, photo, code))
         ids.append(db.box_code(cursor.lastrowid))
@@ -202,7 +217,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="Sortlist", version="0.5.0", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.5.1", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
 
     def reject_request(request: Request) -> Response | None:
@@ -311,16 +326,16 @@ def create_app(db_path: Path, *, ingress: bool = True):
             return trash.archive(conn, "place", place_id)
 
     @app.post("/api/boxes")
-    def add_box(box: Box):
+    def add_box(box: NewBox):
         photo, _ = photo_bytes(box.img)
         with db.transaction(db_path, write=True) as conn:
-            box_id, = insert_boxes(conn, box.loc, [box.name], photo=photo)
+            box_id, = insert_boxes(conn, box.loc, [box.name], requested=box.code, photo=photo)
             return db.result(conn, box_id)
 
     @app.post("/api/boxes/batch")
     def add_boxes(batch: BoxBatch):
         with db.transaction(db_path, write=True) as conn:
-            ids = insert_boxes(conn, batch.loc, batch.names, next_code=batch.next_code)
+            ids = insert_boxes(conn, batch.loc, batch.names, next_code=batch.next_code, preview=batch.codes)
             return {"ids": ids, "inventory": db.changed_snapshot(conn)}
 
     @app.put("/api/boxes/{code}")

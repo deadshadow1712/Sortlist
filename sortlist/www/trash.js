@@ -32,8 +32,11 @@ export function createTrash({icon, escape, modal, confirmDialog, select, write, 
   }
 
   function restore(entry) {
-    const save = target => write('POST', 'trash/'+entry.id+'/restore', target, null,
-      () => open(label(entry)+' wiederhergestellt'))
+    const save = target => write('POST', 'trash/'+entry.id+'/restore', target, null, id => {
+      const code = entry.kind === 'box' && inventory().boxes.find(box => box.id === id)?.code
+      const change = code && code !== entry.code ? ' als '+code : ''
+      open(label(entry)+change+' wiederhergestellt')
+    })
     const db = inventory()
     const item = entry.kind === 'item'
     const parents = item ? db.boxes : db.places
