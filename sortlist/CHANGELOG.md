@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.5.3
+
+- Das **+** zum Hinzufügen bleibt unten rechts in der geöffneten Kiste. Die Liste scrollt darüber, sodass du auch beim letzten Eintrag die Stückzahl ändern kannst.
+
 ## 0.5.2
 
 - Mit dem **+** oben in der geöffneten Kiste kannst du direkt einen Gegenstand hinzufügen. Der Knopf bleibt beim Scrollen sichtbar. Unten steht weiterhin **Gegenstand hinzufügen**.
