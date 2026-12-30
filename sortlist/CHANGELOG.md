@@ -1,16 +1,9 @@
 # Änderungen
 
-## 0.5.0
+## 0.4.1
 
-- Beim Anlegen zeigt Sortlist vorhandene Gegenstände mit gleicher Bezeichnung oder einem bekannten Synonym. Du entscheidest, ob du eine Stückzahl erhöhst oder einen eigenen Eintrag anlegst.
-- Hol dir den zuletzt gelöschten Eintrag mit **Rückgängig** zehn Sekunden lang direkt zurück. Den gemeinsamen **Papierkorb** findest du oben neben dem Zahnrad. Nach 30 Tagen entfernt Sortlist die gelöschten Einträge samt Fotos endgültig aus der App.
-- Bei verweigertem Zugriff blendet Sortlist den Bestand aus und stoppt ausstehende Änderungen. Die Oberfläche beschränkt das Laden von Skripten und Fotos sowie das Einbetten auf die vorgesehenen Quellen.
-- Beim Markieren von Text bleibt das Formular offen, auch wenn du die Maustaste außerhalb des Fensters loslässt. Ein Klick auf den Hintergrund schließt es weiterhin.
-- Markiere Gegenstände mit dem Stern. Sie stehen auf allen Geräten oben in der Liste und in ihrer Kiste.
-- Wähle eine Kategorie oder gib eine eigene ein. Unter „Inhalte“ kannst du die Liste danach filtern.
-- Die Suche kombiniert mehrere Wörter und findet etwa LAN-Kabel und Netzwerkkabel unter beiden Bezeichnungen.
-- Hinterlege bei Bedarf Anschlüsse und Länge. Der Kabelfinder filtert unabhängig von der Reihenfolge der Anschlüsse und nach Mindestlänge.
-- Sichere Sortlist samt Daten vor dem Update. Beim ersten Start ergänzt die App die neuen Felder. Kistennummern, QR-Codes, Stückzahlen und Fotos bleiben erhalten.
+- Die **Druckvorschau** zeigt den ganzen Bogen. Über **Drucken** wählst du den Drucker aus. Mit **PDF speichern** lädst du bei Bedarf eine Datei herunter.
+- Auf dem Etikett steht unter der Kistennummer der gespeicherte Name. Ohne eigenen Namen bleibt dort eine Linie zum Beschriften mit dem Stift. Der QR-Code bleibt unverändert.
 
 ## 0.4.0
 
