@@ -89,7 +89,7 @@ async function refresh(){
  }finally{syncing=false}
 }
 function write(method,path,data,record,done){
- // Serialize quick taps on +/−. Each request changes exactly one record.
+ // Serialize quick taps on +/−. Only quantity adjustments may queue up.
  if(needsRead){
    fail('Bitte lade zuerst den aktuellen Bestand.');
    refresh();
@@ -132,7 +132,7 @@ function write(method,path,data,record,done){
    if(denied)return;
    connectionIssue();
    applyInventory(saved.inventory);
-   done(saved.id,saved.trash_id);
+   done(saved.ids??saved.id,saved.trash_id);
  }).catch(()=>{
    needsRead=true;
    connectionIssue('Bitte lade den Bestand neu.');
@@ -527,12 +527,131 @@ function photoField(item=false){
  <p role="alert"></p></div>`;
 }
 
+function batchFields(){
+ return `<fieldset id="box-batch" hidden disabled>
+  <div class="inline">
+   <label for="box-count">Anzahl Kisten</label>
+   <div class="label-step">
+    <button type="button" aria-label="Eine Kiste weniger">${I('minus',17)}</button>
+    <input id="box-count" type="number" min="2" max="100" step="1" value="2" inputmode="numeric" required>
+    <button type="button" aria-label="Eine Kiste mehr">${I('plus',17)}</button>
+   </div>
+  </div>
+  <div class="box-range" role="status"></div>
+  <details class="box-names">
+   <summary>${I('pen-line',18)}Namen vergeben (optional)${I('chevron-down',17)}</summary>
+   <div></div>
+  </details>
+  <p>Ohne Namen bleibt auf dem Etikett eine Linie zum Beschriften.</p>
+ </fieldset>`;
+}
+
+function setupBatch(form){
+ const batch=form.querySelector('#box-batch');
+ const amount=batch.querySelector('input');
+ const [less,more]=batch.querySelectorAll('button');
+ const range=batch.querySelector('.box-range');
+ const rows=batch.querySelector('details div');
+ const save=form.querySelector('button[type=submit]');
+ const modes=form.querySelectorAll('.box-mode button');
+ const place=()=>db.places.find(p=>p.id===Number(form.elements.loc.value));
+ const max=Math.min(100,99999-db.last);
+ amount.max=max;
+ // Enter advances to the next name instead of submitting a half-filled batch.
+ rows.onkeydown=e=>{
+   if(e.key!=='Enter'||e.isComposing)return;
+   const next=e.target.closest('label')?.nextElementSibling;
+   if(next&&!next.hidden){
+     e.preventDefault();
+     next.querySelector('input').focus();
+   }
+ };
+ function update(){
+   const n=amount.valueAsNumber;
+   const valid=amount.validity.valid&&Number.isInteger(n);
+   less.disabled=max<2||n<=2;
+   more.disabled=max<2||n>=max;
+   save.disabled=!valid||needsRead;
+   save.lastChild.textContent=valid?count(n)+' anlegen':'Kisten anlegen';
+   range.classList.toggle('label-error',!valid);
+   batch.querySelector('details').hidden=!valid;
+   if(!valid){
+     range.textContent=max<2?'Es sind nicht mehr genug Kistennummern frei.':'Gib eine ganze Zahl von 2 bis '+max+' ein.';
+     return;
+   }
+   const {prefix,next_code}=place();
+   const first=Number(next_code.slice(prefix.length));
+   const code=i=>prefix+String(first+i).padStart(2,'0');
+   range.textContent=next_code+' – '+code(n-1);
+   // Keep drafts while the user changes the quantity or location.
+   while(rows.children.length<n){
+     const row=document.createElement('label');
+     row.innerHTML='<span></span><input maxlength="55" placeholder="Name (optional)" autocomplete="off">';
+     rows.append(row);
+   }
+   Array.from(rows.children).forEach((row,i)=>{
+     row.hidden=i>=n;
+     row.firstChild.textContent=code(i);
+   });
+ }
+ for(const button of modes)button.onclick=()=>{
+   if(pending||form.querySelector('.photoform').hasAttribute('aria-busy'))return;
+   const multiple=button.dataset.mode==='batch';
+   for(const option of modes)option.setAttribute('aria-pressed',option===button);
+   const heading=multiple?'Neue Kisten':'Neue Kiste';
+   D.querySelector('h2').textContent=heading;
+   D.setAttribute('aria-label',heading);
+   form.elements.name.closest('label').hidden=multiple;
+   form.querySelector('.photoform').hidden=multiple;
+   form.querySelector('.number-preview').hidden=multiple;
+   batch.hidden=batch.disabled=!multiple;
+   if(multiple)update();
+   else{
+     save.lastChild.textContent='Kiste anlegen';
+     save.disabled=needsRead;
+   }
+ };
+ amount.oninput=update;
+ amount.onfocus=()=>amount.select();
+ for(const step of [less,more])step.onclick=()=>{
+   const n=Number.isInteger(amount.valueAsNumber)?amount.valueAsNumber:2;
+   amount.value=Math.max(2,Math.min(max,n+(step===less?-1:1)));
+   update();
+ };
+ form.elements.loc.addEventListener('change',()=>{if(!batch.disabled)update()});
+ return ()=>{
+   const names=Array.from(rows.querySelectorAll('label:not([hidden]) input'),input=>input.value.trim());
+   const {id:loc,next_code}=place();
+   const request=write('POST','boxes/batch',{loc,next_code,names},null,batchCreated);
+   if(request){
+     form.inert=true;
+     request.finally(()=>{form.inert=false});
+   }
+ };
+}
+
+function batchCreated(ids){
+ const first=box(ids[0]),last=box(ids.at(-1));
+ modal(count(ids.length)+' angelegt',`<div class="batch-created">
+   <strong>${E(first.code)} – ${E(last.code)}</strong>
+   <p class="sub">${I('map-pin',16)}${E(loc(first))}</p>
+   <button class="primary wide" id="batch-print">${I('printer',18)}Etiketten vorbereiten</button>
+   <button class="outline wide" data-action="byplace" data-id="${first.loc}">Kisten am Lagerort anzeigen</button>
+ </div>`);
+ $('#batch-print').onclick=()=>{selection=new Set(ids);toPage('print')};
+}
+
 function boxForm(k){
  const orig=box(k),b=orig||{id:null,name:'',loc:where||db.places[0].id,img:-1};
  modal(orig?b.code+' bearbeiten':'Neue Kiste',`<form id="boxform">
+ ${orig?'':`<div class="box-mode" role="group" aria-label="Kisten anlegen">
+  <button type="button" data-mode="single" aria-pressed="true">${I('package',18)}Einzeln</button>
+  <button type="button" data-mode="batch" aria-pressed="false">${I('boxes',18)}Mehrere</button>
+ </div>`}
  ${field('name','Name (optional)',b.name,'Leer lassen für eine Schreiblinie','maxlength="55"')}
  <label>Lagerort${select('loc',byLoc(),b.loc)}</label>
  <div class="number-preview" role="status"></div>
+ ${orig?'':batchFields()}
  ${photoField()}
  ${submit(orig?'Speichern':'Kiste anlegen')}
  ${orig&&!b.items.length?`<button type="button" class="link danger" data-action="delbox" data-id="${k}">Leere Kiste löschen</button>`:''}
@@ -549,9 +668,11 @@ function boxForm(k){
  form.elements.loc.onchange=showNumber;
  showNumber();
  const photo=photoEditor(form,b.img);
+ const createBatch=orig?null:setupBatch(form);
  form.onsubmit=e=>{
    e.preventDefault();
    if(form.querySelector('button[type=submit]').disabled)return;
+   if(createBatch&&!form.querySelector('#box-batch').disabled)return createBatch();
    const f=new FormData(form);
    const name=String(f.get('name')).trim();
    const data={name,loc:Number(f.get('loc')),...photo()};

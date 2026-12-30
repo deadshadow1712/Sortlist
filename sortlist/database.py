@@ -196,6 +196,10 @@ def snapshot(conn):
     return {"version": version(conn), "last": last, "places": places, "boxes": list(boxes.values())}
 
 
-def result(conn, changed_id):
+def changed_snapshot(conn):
     conn.execute("UPDATE inventory SET version = version + 1 WHERE id = 1")
-    return {"id": changed_id, "inventory": snapshot(conn)}
+    return snapshot(conn)
+
+
+def result(conn, changed_id):
+    return {"id": changed_id, "inventory": changed_snapshot(conn)}

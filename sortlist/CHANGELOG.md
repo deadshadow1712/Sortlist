@@ -2,6 +2,7 @@
 
 ## 0.5.0
 
+- Unter **Neue Kiste → Mehrere** legst du 2 bis 100 Kisten am selben Lagerort an. Du siehst die Nummern vorab, kannst Namen einzeln eintragen oder frei lassen und anschließend nur die neuen Etiketten vorbereiten.
 - Beim Anlegen zeigt Sortlist vorhandene Gegenstände mit gleicher Bezeichnung oder einem bekannten Synonym. Du entscheidest, ob du eine Stückzahl erhöhst oder einen eigenen Eintrag anlegst.
 - Hol dir den zuletzt gelöschten Eintrag mit **Rückgängig** zehn Sekunden lang direkt zurück. Den gemeinsamen **Papierkorb** findest du oben neben dem Zahnrad. Nach 30 Tagen entfernt Sortlist die gelöschten Einträge samt Fotos endgültig aus der App.
 - Bei verweigertem Zugriff blendet Sortlist den Bestand aus und stoppt ausstehende Änderungen. Die Oberfläche beschränkt das Laden von Skripten und Fotos sowie das Einbetten auf die vorgesehenen Quellen.
