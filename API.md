@@ -1,4 +1,4 @@
-# Sortlist-API · 0.5.1
+# Sortlist-API · 0.5.2
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 

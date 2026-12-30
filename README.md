@@ -4,7 +4,9 @@ Kisten und Gegenstände finden, Stückzahlen ändern und QR-Etiketten drucken. D
 
 Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Nummerierung mit **DK01**. Beim Verschieben ändert sich die sichtbare Nummer, der QR-Code bleibt gültig.
 
-**Version 0.5.1** schlägt die kleinste freie Kistennummer am Lagerort vor. Du kannst die Zahl ändern. Legst du [mehrere Kisten auf einmal](sortlist/DOCS.md#mehrere-kisten-anlegen) an, füllt Sortlist die Lücken automatisch. Anschließend kannst du die passenden Etiketten vorbereiten.
+Sortlist schlägt die kleinste freie Kistennummer am Lagerort vor. Du kannst die Zahl ändern. Legst du [mehrere Kisten auf einmal](sortlist/DOCS.md#mehrere-kisten-anlegen) an, füllt Sortlist die Lücken automatisch. Anschließend kannst du die passenden Etiketten vorbereiten.
+
+Mit **+** oben in der geöffneten Kiste kannst du jederzeit einen Gegenstand hinzufügen. Der Knopf bleibt beim Scrollen sichtbar.
 
 Scanne [neue QR-Etiketten](sortlist/DOCS.md#kiste-mit-dem-handy-öffnen) mit der Handykamera und tippe auf den App-Link. Die Home-Assistant-App öffnet die Kiste. Ältere Etiketten funktionieren weiterhin mit **Scannen** in Sortlist.
 
