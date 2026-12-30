@@ -1,4 +1,4 @@
-# Sortlist-API · 0.5.3
+# Sortlist-API · 0.5.3.1
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
@@ -32,7 +32,7 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` (bei mehreren Kisten `ids`
 - Beim Anlegen einer einzelnen Kiste ist `code` optional. Ohne Angabe vergibt der Server die kleinste freie Nummer. Ein Wunschcode besteht aus dem Kürzel des Lagerorts und einer Zahl von 1 bis 99999 mit mindestens zwei Stellen, z. B. `DK07`. Ein fremdes Kürzel oder eine belegte Nummer führt zu HTTP 409.
 - Bei Kisten ist `"name": ""` erlaubt. Die Kiste erhält auch ohne Namen eine Nummer und eine feste ID.
 - `box` und der Pfadparameter in `boxes/{code}` verwenden immer die feste Kisten-ID wie `K02`. `loc` ist die numerische ID des Lagerorts.
-- `n` ist eine ganze Zahl von 0 bis 99999 oder `null` für einen Eintrag ohne Mengenzählung. Der Endpunkt `adjust` erlaubt nur +1 oder −1 und addiert direkt zum letzten gespeicherten Wert.
+- `n` ist eine ganze Zahl von 0 bis 99999 oder `null` für einen Eintrag ohne Mengenzählung. Fehlt `n` beim Anlegen, setzt Sortlist die Stückzahl auf 1. Beim Bearbeiten mit `PUT` bleibt `n` erforderlich. Der Endpunkt `adjust` erlaubt nur +1 oder −1 und addiert direkt zum letzten gespeicherten Wert.
 
 ## Mehrere Kisten anlegen
 

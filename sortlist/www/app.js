@@ -844,7 +844,7 @@ function itemForm(k,itemId){
  ${a?'':'<section class="duplicates" aria-live="polite" hidden></section>'}
  ${photoField(true)}
  <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.code+' · '+title(v)]),b.id)}</label>
- ${field('qty','Stückzahl (optional)',a?.n??'','Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
+ ${field('qty','Stückzahl (optional)',a?(a.n??''):1,'Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
  ${itemFields(a)}
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
  ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
