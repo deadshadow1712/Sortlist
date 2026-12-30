@@ -4,7 +4,11 @@ Kisten und Gegenstände finden, Stückzahlen ändern und QR-Etiketten drucken. D
 
 Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Nummerierung mit **DK01**. Beim Verschieben ändert sich die sichtbare Nummer, der QR-Code bleibt gültig.
 
-**Version 0.4.1** druckt unter der Kistennummer den Namen oder eine Linie zum Beschriften. In der Druckvorschau kannst du den Drucker auswählen oder eine PDF speichern. Es gibt 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie Schnittlinien für Normalpapier in A4, A5 und A6. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
+**Version 0.5.0** ergänzt [Favoriten, eigene Kategorien, die Suche mit Synonymen und einen Kabelfinder](sortlist/DOCS.md#gegenstände-finden). Wähle etwa USB-C und HDMI mit einer Mindestlänge von 2 Metern. Die Reihenfolge der Anschlüsse ist egal.
+
+Beim Anlegen zeigt Sortlist passende Gegenstände in anderen Kisten an. Du kannst den Bestand erhöhen oder einen neuen Eintrag anlegen. Gelöschte Einträge lassen sich zehn Sekunden lang direkt zurückholen und bleiben bis zu 30 Tage im [Papierkorb](sortlist/DOCS.md#papierkorb).
+
+Für den Druck gibt es 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie Schnittlinien für Normalpapier in A4, A5 und A6. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
 
 Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfläche nutzt die [HTTP-Schnittstelle](API.md) von FastAPI. Geöffnete Übersichten und Kisten prüfen alle fünf Sekunden, ob sich etwas geändert hat.
 
@@ -14,7 +18,7 @@ Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfl
 
 [Sortlist als Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist). Installiere **Sortlist** im App-Store, starte die App und wähle **Weboberfläche öffnen**. Der Zugriff läuft über Ingress.
 
-**Update von einer Version vor 0.4.0** – Sichere die App samt Daten vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank automatisch. Für eine Rückkehr zur vorherigen Version brauchst du das vorherige Backup.
+**Update auf 0.5.0** – Sichere die App samt Daten vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank automatisch. Für eine Rückkehr zur vorherigen Version brauchst du das vorherige Backup.
 
 ## Lokal ausprobieren
 
@@ -41,12 +45,15 @@ node --test tests/*.test.mjs
 
 Die Tests nutzen temporäre Datenbanken. Sie prüfen unter anderem gleichzeitige Änderungen, Neustarts, Lagerorte, Fotos, QR-Codes und die Druckpositionen auf mehreren Bögen.
 
-Die optionalen Browsertests prüfen Fotos und Etikettendruck in der mobilen Ansicht und am Desktop.
+Die optionalen Browsertests prüfen Fotos, Suche, Duplikate, Papierkorb und Etikettendruck in der mobilen Ansicht und am Desktop.
 
 ```sh
 python -m pip install playwright
 python -m playwright install chromium
 python -m unittest discover -s tests -p item_photos.py -v
+python -m unittest discover -s tests -p item_search.py -v
+python -m unittest discover -s tests -p duplicates.py -v
+python -m unittest discover -s tests -p trash_ui.py -v
 python -m unittest discover -s tests -p label_printing.py -v
 ```
 

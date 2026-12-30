@@ -15,6 +15,9 @@ def transaction(path: Path, *, write=False):
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys = ON")
+        # Clear deleted payloads, including photo pages, in the live database.
+        if write:
+            conn.execute("PRAGMA secure_delete = ON")
         # A writer must hold the lock before checking any client revision.
         conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield conn
@@ -66,8 +69,49 @@ def initialize(path: Path):
                     conn.execute("UPDATE boxes SET code=printf('K%02d',id) WHERE place_id=?", (place["id"],))
                 else:
                     renumber(conn, place["id"])
-            conn.execute("PRAGMA user_version = 3")
-        elif version != 3:
+            version = 3
+        if version == 3:
+            # Keep existing item IDs, photos and revisions. No guesswork from names or notes.
+            conn.execute("ALTER TABLE items ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 "
+                         "CHECK(favorite IN (0, 1))")
+            conn.execute("ALTER TABLE items ADD COLUMN category TEXT NOT NULL DEFAULT '' "
+                         "CHECK(length(category) <= 45)")
+            for column in ("connector_a", "connector_b"):
+                conn.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT NOT NULL DEFAULT '' "
+                             f"CHECK(length({column}) <= 40)")
+            conn.execute("ALTER TABLE items ADD COLUMN length_cm INTEGER "
+                         "CHECK(length_cm BETWEEN 1 AND 999999)")
+            version = 4
+        if version == 4:
+            # An archived entry must survive removal of its parent. References
+            # here are historical IDs, never foreign keys to the live tables.
+            conn.execute("""
+                CREATE TABLE trash (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    deleted_at REAL NOT NULL,
+                    kind TEXT NOT NULL CHECK(kind IN ('item', 'box', 'place')),
+                    original_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    rev INTEGER NOT NULL,
+                    parent_id INTEGER,
+                    parent_label TEXT NOT NULL DEFAULT '',
+                    code TEXT NOT NULL DEFAULT '',
+                    prefix TEXT,
+                    name_key TEXT,
+                    quantity INTEGER,
+                    note TEXT NOT NULL DEFAULT '',
+                    favorite INTEGER,
+                    category TEXT,
+                    connector_a TEXT,
+                    connector_b TEXT,
+                    length_cm INTEGER,
+                    photo BLOB,
+                    thumb BLOB
+                )
+            """)
+            conn.execute("CREATE INDEX trash_deleted ON trash(deleted_at)")
+            conn.execute("PRAGMA user_version = 5")
+        elif version != 5:
             raise RuntimeError(f"Unbekannte Sortlist-Datenbankversion {version}")
 
 
@@ -133,13 +177,17 @@ def snapshot(conn):
             "img": photo_url if row["has_photo"] else -1, "items": [],
         }
     for row in conn.execute("""
-        SELECT i.id, i.box_id, i.name, i.quantity, i.note, i.rev, p.id AS photo_id
+        SELECT i.id, i.box_id, i.name, i.quantity, i.note, i.rev, p.id AS photo_id,
+               i.favorite, i.category, i.connector_a, i.connector_b, i.length_cm
         FROM items AS i LEFT JOIN item_photos AS p ON p.item_id = i.id ORDER BY i.id
     """):
         photo_url = f"./api/items/{row['id']}/photo?v={row['photo_id']}"
         boxes[row["box_id"]]["items"].append({
             "id": row["id"], "name": row["name"], "note": row["note"],
             "n": row["quantity"], "rev": row["rev"],
+            "favorite": bool(row["favorite"]), "category": row["category"],
+            "connector_a": row["connector_a"], "connector_b": row["connector_b"],
+            "length_cm": row["length_cm"],
             "img": photo_url if row["photo_id"] else -1,
             "thumb": photo_url + "&thumbnail=1" if row["photo_id"] else -1,
         })
