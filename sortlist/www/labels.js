@@ -1,6 +1,11 @@
 import { boxSymbol } from './box-links.js'
 import { defaultFormat } from './formats.js'
 
+export const placeColors = Object.freeze({
+  blue: '#305cf3', teal: '#088781', green: '#218647', yellow: '#e9ae09',
+  orange: '#e67619', red: '#d63942', purple: '#8352d4', pink: '#ce3882'
+})
+
 const pointsPerMm = 72 / 25.4
 const pt = mm => (mm * pointsPerMm).toFixed(4)
 
@@ -40,7 +45,8 @@ function labelData(entry) {
   }
   // Only print an actual name, never the UI's generated placeholder.
   const name = typeof entry.name === 'string' ? entry.name.trim().replace(/\s+/gu, ' ').normalize('NFC') : ''
-  return { id, code, name }
+  const color = Object.hasOwn(placeColors, entry.color) ? placeColors[entry.color] : null
+  return { id, code, name, color }
 }
 
 // Helvetica widths in thousandths of an em, indexed by printable ASCII.
@@ -89,7 +95,7 @@ function fitName(name, width, height, maxSize) {
 }
 
 // Both the browser and the optional PDF use this geometry (mm from top left).
-function label({ id, code, name }, index, layout, slug) {
+function label({ id, code, name, color }, index, layout, slug) {
   const { columns, width, height, left, top, gapX, gapY } = layout
   const cx = left + (index % columns) * (width + gapX) + width / 2
   const cy = top + Math.floor(index / columns) * (height + gapY) + height / 2
@@ -123,6 +129,17 @@ function label({ id, code, name }, index, layout, slug) {
   const size = Math.min((stacked ? 12 : 23) * unit, available * pointsPerMm / em)
   const textX = stacked ? cx - em * size / pointsPerMm / 2 : cx
   const texts = [{ text: code, x: textX, y: cy + (stacked ? 12.7 : -1.5) * unit, size, bold: true }]
+  // Use only the free space above the number, or beside it on narrow labels.
+  // The QR quiet zone, the name and the writing line keep their original size.
+  let marker
+  if (color) {
+    if (stacked) {
+      const w = Math.min(3 * unit, textX - (cx - width / 2) - unit)
+      marker = { x: textX - w - 0.5 * unit, y: cy + 10.1 * unit, width: w, height: 2.6 * unit, fill: color }
+    } else {
+      marker = { x: textX, y: cy - 13 * unit, width: 12 * unit, height: 2.5 * unit, fill: color }
+    }
+  }
   let rule
   if (name) {
     const { lines, size } = fitName(name, available * pointsPerMm, (stacked ? 4.2 : 11) * unit * pointsPerMm,
@@ -137,7 +154,7 @@ function label({ id, code, name }, index, layout, slug) {
     rule = { x: stacked ? cx - available / 2 : textX, y: cy + (stacked ? 16.8 : 9) * unit, width: available }
   }
   const cut = layout.cutLines && { x: cx - width / 2, y: cy - height / 2, width, height }
-  return { cut, symbol: { x, y, scale, n, runs }, texts, rule }
+  return { cut, marker, symbol: { x, y, scale, n, runs }, texts, rule }
 }
 
 // Only the first sheet can start part-way through.
@@ -170,8 +187,9 @@ export function previewPages(selection, layout, skip, slug) {
   return sheets(selection, layout, skip, slug).map((page, index) => {
     const sheet = svg('svg', { class: 'print-page', viewBox: '0 0 ' + paperWidth + ' ' + paperHeight,
       width: paperWidth + 'mm', height: paperHeight + 'mm', 'aria-label': 'Seite ' + (index + 1) })
-    for (const { cut, symbol, texts, rule } of page) {
+    for (const { cut, marker, symbol, texts, rule } of page) {
       if (cut) sheet.append(svg('rect', { ...cut, fill: 'none', stroke: '#adadad', 'stroke-width': 0.35 / pointsPerMm }))
+      if (marker) sheet.append(svg('rect', marker))
       const { x, y, scale, runs } = symbol
       const d = runs.map(([col, row, width]) => 'M' + col + ' ' + row + 'h' + width + 'v1h-' + width + 'Z').join('')
       sheet.append(svg('path', { d, fill: 'black', transform: 'translate(' + x + ' ' + y + ') scale(' + scale + ')' }))
@@ -223,12 +241,17 @@ function rasterText(text, x, y, size) {
     Array.from(mask, b => b.toString(16).padStart(2, '0')).join('') + '>', 'EI', 'Q'].join('\n')
 }
 
-function pdfLabel({ cut, symbol, texts, rule }, paperHeight) {
+function pdfLabel({ cut, marker, symbol, texts, rule }, paperHeight) {
   const bottom = y => pt(paperHeight - y)
   const { x, y, n, scale, runs } = symbol
   const commands = ['q']
   if (cut) commands.push('0.68 G', '0.35 w',
     [pt(cut.x), bottom(cut.y + cut.height), pt(cut.width), pt(cut.height), 're S'].join(' '))
+  if (marker) {
+    const rgb = marker.fill.slice(1).match(/../g).map(hex => (parseInt(hex, 16) / 255).toFixed(4))
+    commands.push(rgb.join(' ') + ' rg',
+      [pt(marker.x), bottom(marker.y + marker.height), pt(marker.width), pt(marker.height), 're f'].join(' '))
+  }
   commands.push('0 g', [pt(scale), 0, 0, pt(scale), pt(x), bottom(y + scale * n), 'cm'].join(' '))
   for (const [col, row, width] of runs) commands.push([col, n - row - 1, width, 1, 're'].join(' '))
   commands.push('f', 'Q', 'q')

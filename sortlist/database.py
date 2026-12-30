@@ -8,6 +8,8 @@ from itertools import count, product
 from pathlib import Path
 from string import ascii_uppercase
 
+NO_STACK = ("", "", None)  # stack, normalized key, position
+
 
 @contextmanager
 def transaction(path: Path, *, write=False):
@@ -110,8 +112,22 @@ def initialize(path: Path):
                 )
             """)
             conn.execute("CREATE INDEX trash_deleted ON trash(deleted_at)")
-            conn.execute("PRAGMA user_version = 5")
-        elif version != 5:
+            version = 5
+        if version == 5:
+            conn.execute("ALTER TABLE places ADD COLUMN color TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE boxes ADD COLUMN stack TEXT NOT NULL DEFAULT '' CHECK(length(stack) <= 45)")
+            conn.execute("ALTER TABLE boxes ADD COLUMN stack_key TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE boxes ADD COLUMN position INTEGER CHECK("
+                         "(position IS NULL) = (stack = '') AND (position IS NULL OR position BETWEEN 1 AND 999))")
+            conn.execute("CREATE UNIQUE INDEX box_slots ON boxes(place_id, stack_key, position) "
+                         "WHERE position IS NOT NULL")
+            conn.execute("ALTER TABLE items ADD COLUMN missing INTEGER NOT NULL DEFAULT 0 CHECK(missing IN (0,1))")
+            conn.execute("ALTER TABLE trash ADD COLUMN color TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE trash ADD COLUMN stack TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE trash ADD COLUMN position INTEGER")
+            conn.execute("ALTER TABLE trash ADD COLUMN missing INTEGER NOT NULL DEFAULT 0")
+            conn.execute("PRAGMA user_version = 6")
+        elif version != 6:
             raise RuntimeError(f"Unbekannte Sortlist-Datenbankversion {version}")
 
 
@@ -164,6 +180,19 @@ def allocate_code(conn, place_id):
     return next(free_codes(*place_codes(conn, place_id)))
 
 
+def stack_slot(conn, place_id, stack, position, exclude=0):
+    """Keep one spelling per stack, including non-ASCII names. None means occupied."""
+    key = unicodedata.normalize("NFC", stack.casefold())
+    if stack:
+        rows = conn.execute("SELECT stack, position FROM boxes WHERE place_id=? AND stack_key=? "
+                            "AND position IS NOT NULL AND id!=?", (place_id, key, exclude))
+        for row in rows:
+            if row["position"] == position:
+                return None
+            stack = row["stack"]
+    return stack, key, position
+
+
 def renumber(conn, place_id):
     rows = conn.execute("SELECT id FROM boxes WHERE place_id=? ORDER BY length(code),code,id",
                         (place_id,)).fetchall()
@@ -174,15 +203,17 @@ def renumber(conn, place_id):
 
 def snapshot(conn):
     """The version and all rows come from the same SQLite snapshot."""
-    places = [dict(row) for row in conn.execute("SELECT id, name, rev, prefix FROM places ORDER BY id")]
+    places = [dict(row) for row in conn.execute("SELECT id, name, rev, prefix, color FROM places ORDER BY id")]
     boxes = {}
     for row in conn.execute(
-        "SELECT id, code, name, place_id, photo IS NOT NULL AS has_photo, rev FROM boxes ORDER BY id"
+        "SELECT id, code, name, place_id, stack, position, photo IS NOT NULL AS has_photo, rev "
+        "FROM boxes ORDER BY id"
     ):
         box_id = box_code(row["id"])
         photo_url = f"./api/boxes/{box_id}/photo?v={row['rev']}"
         boxes[row["id"]] = {
             "id": box_id, "code": row["code"], "name": row["name"], "loc": row["place_id"], "rev": row["rev"],
+            "stack": row["stack"], "position": row["position"],
             "img": photo_url if row["has_photo"] else -1, "items": [],
         }
     used = {box["code"] for box in boxes.values()}
@@ -190,14 +221,14 @@ def snapshot(conn):
         place["next_code"] = next(free_codes(place["prefix"], used))
     for row in conn.execute("""
         SELECT i.id, i.box_id, i.name, i.quantity, i.note, i.rev, p.id AS photo_id,
-               i.favorite, i.category, i.connector_a, i.connector_b, i.length_cm
+               i.favorite, i.missing, i.category, i.connector_a, i.connector_b, i.length_cm
         FROM items AS i LEFT JOIN item_photos AS p ON p.item_id = i.id ORDER BY i.id
     """):
         photo_url = f"./api/items/{row['id']}/photo?v={row['photo_id']}"
         boxes[row["box_id"]]["items"].append({
             "id": row["id"], "name": row["name"], "note": row["note"],
             "n": row["quantity"], "rev": row["rev"],
-            "favorite": bool(row["favorite"]), "category": row["category"],
+            "favorite": bool(row["favorite"]), "missing": bool(row["missing"]), "category": row["category"],
             "connector_a": row["connector_a"], "connector_b": row["connector_b"],
             "length_cm": row["length_cm"],
             "img": photo_url if row["photo_id"] else -1,

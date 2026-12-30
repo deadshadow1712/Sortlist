@@ -67,11 +67,11 @@ def archive(conn, kind, key):
     if kind == "item":
         saved = conn.execute("""
             INSERT INTO trash (deleted_at, kind, original_id, name, rev, parent_id, parent_label,
-                               quantity, note, favorite, category, connector_a, connector_b,
+                               quantity, note, favorite, missing, category, connector_a, connector_b,
                                length_cm, photo, thumb)
             SELECT ?, 'item', i.id, i.name, i.rev, i.box_id,
                    b.code || CASE WHEN b.name = '' THEN '' ELSE ' · ' || b.name END,
-                   i.quantity, i.note, i.favorite, i.category, i.connector_a, i.connector_b,
+                   i.quantity, i.note, i.favorite, i.missing, i.category, i.connector_a, i.connector_b,
                    i.length_cm, p.photo, p.thumb
             FROM items i JOIN boxes b ON b.id=i.box_id
             LEFT JOIN item_photos p ON p.item_id=i.id WHERE i.id=?
@@ -80,16 +80,16 @@ def archive(conn, kind, key):
     elif kind == "box":
         saved = conn.execute("""
             INSERT INTO trash (deleted_at, kind, original_id, name, rev, parent_id,
-                               parent_label, prefix, code, photo)
-            SELECT ?, 'box', b.id, b.name, b.rev, b.place_id, p.name, p.prefix, b.code, b.photo
+                               parent_label, prefix, code, photo, stack, position)
+            SELECT ?, 'box', b.id, b.name, b.rev, b.place_id, p.name, p.prefix, b.code, b.photo, b.stack, b.position
             FROM boxes b JOIN places p ON p.id=b.place_id WHERE b.id=?
         """, (now(), key))
         conn.execute("DELETE FROM boxes WHERE id=?", (key,))
         key = db.box_code(key)
     elif kind == "place":
         saved = conn.execute("""
-            INSERT INTO trash (deleted_at, kind, original_id, name, rev, prefix, name_key)
-            SELECT ?, 'place', id, name, rev, prefix, name_key FROM places WHERE id=?
+            INSERT INTO trash (deleted_at, kind, original_id, name, rev, prefix, name_key, color)
+            SELECT ?, 'place', id, name, rev, prefix, name_key, color FROM places WHERE id=?
         """, (now(), key))
         conn.execute("DELETE FROM places WHERE id=?", (key,))
     else:
@@ -112,10 +112,10 @@ def restore(conn, row, box, loc):
         if not conn.execute("SELECT 1 FROM boxes WHERE id=?", (target,)).fetchone():
             raise HTTPException(409, "Die Kiste fehlt. Stelle sie wieder her oder wähle eine andere.")
         conn.execute("""
-            INSERT INTO items (id, name, rev, box_id, quantity, note, favorite, category,
-                               connector_a, connector_b, length_cm) VALUES (?,?,?,?,?,?,?,?,?,?,?)
-        """, (key, name, rev, target, row["quantity"], row["note"], row["favorite"], row["category"],
-              row["connector_a"], row["connector_b"], row["length_cm"]))
+            INSERT INTO items (id, name, rev, box_id, quantity, note, favorite, missing, category,
+                               connector_a, connector_b, length_cm) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (key, name, rev, target, row["quantity"], row["note"], row["favorite"], row["missing"],
+              row["category"], row["connector_a"], row["connector_b"], row["length_cm"]))
         if row["photo"] is not None:
             conn.execute("INSERT INTO item_photos(item_id, photo, thumb) VALUES (?,?,?)",
                          (key, row["photo"], row["thumb"]))
@@ -128,14 +128,19 @@ def restore(conn, row, box, loc):
         if (target != row["parent_id"] or place["prefix"] != row["prefix"] or
                 conn.execute("SELECT 1 FROM boxes WHERE code=?", (code,)).fetchone()):
             code = db.allocate_code(conn, target)
-        conn.execute("INSERT INTO boxes(id, name, rev, place_id, code, photo) VALUES (?,?,?,?,?,?)",
-                     (key, name, rev, target, code, row["photo"]))
+        slot = None
+        if target == row["parent_id"]:
+            slot = db.stack_slot(conn, target, row["stack"], row["position"])
+        conn.execute("""
+            INSERT INTO boxes(id, name, rev, place_id, code, photo, stack, stack_key, position)
+            VALUES (?,?,?,?,?,?,?,?,?)
+        """, (key, name, rev, target, code, row["photo"], *(slot or db.NO_STACK)))
         key = db.box_code(key)
     else:
         if conn.execute("SELECT 1 FROM places WHERE name_key=?", (row["name_key"],)).fetchone():
             raise HTTPException(409, "Dieser Name ist vergeben. Benenne den vorhandenen Lagerort zuerst um.")
-        conn.execute("INSERT INTO places(id, name, rev, name_key) VALUES (?,?,?,?)",
-                     (key, name, rev, row["name_key"]))
+        conn.execute("INSERT INTO places(id, name, rev, name_key, color) VALUES (?,?,?,?,?)",
+                     (key, name, rev, row["name_key"], row["color"]))
         if conn.execute("SELECT 1 FROM places WHERE prefix=?", (row["prefix"],)).fetchone():
             db.assign_prefix(conn, key, name)
         else:
