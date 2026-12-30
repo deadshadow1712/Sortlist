@@ -1,7 +1,5 @@
 import {ApiError, readInventory, writeInventory} from './api.js';
-import {createTrash} from './trash.js';
 import {createPrintOptions} from './label-print.js';
-import {createMatcher, duplicateKey, matchesCable, normalize} from './search.js';
 import icons from './lib/icons.js';
 import qr from './lib/encode.mjs';
 
@@ -14,17 +12,15 @@ const selectedBoxes=()=>db.boxes.filter(b=>selection.has(b.id));
 const codeOrder=new Intl.Collator('de',{numeric:true});
 const D=$('#sheet');
 const viewer=$('#viewer');
-const trash=createTrash({icon:I,escape:E,modal,confirmDialog,select,write,handleDenial,
-  inventory:()=>db,busy:()=>pending>0,cableDescription});
 let db=null, selection=new Set();
 let page='boxes',mode='grid',term='',where=0,kind='all',sort='number';
-let favoritesOnly=false,categoryFilter='',cableFilter=null;
-let syncing=false, needsRead=false, denied=false, pending=0, queue=Promise.resolve();
+let syncing=false, needsRead=false, pending=0, queue=Promise.resolve();
 let toastTimer,active=null,back=null,stopCam=null;
 const loc=b=>db.places.find(p=>p.id===b.loc)?.name||'Ohne Ort';
 const box=k=>db.boxes.find(b=>b.id===k);
 const title=b=>b.name||(b.items.length?'Kiste '+b.code:'Freie Kiste');
-const star='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 15 8.6 21.8 9.6 16.9 14.4 18 21 12 17.9 6 21 7.1 14.4 2.2 9.6 9 8.6Z"/></svg>';
+const chars=s=>(''+s).toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/g,'ss').replace(/[\W_]+/g,'');
+const match=(...v)=>chars(v.join(' ')).includes(chars(term.trim()));
 const howMany=n=>n===0?'Leer':n===1?'1 Eintrag':n+' Einträge';
 const count=n=>n===1?'1 Kiste':n+' Kisten';
 const toast=m=>{clearTimeout(toastTimer);$('#toast').textContent=m;$('#toast').className='show';toastTimer=setTimeout(()=>$('#toast').className='',2600)};
@@ -32,18 +28,6 @@ function connectionIssue(message=''){
  const el=$('#connection');
  el.hidden=!message;
  el.querySelector('span').textContent=message;
-}
-function handleDenial(error){
- if(!(error instanceof ApiError)||![401,403].includes(error.status))return false;
- // Stop polling and discard queued writes until the user requests a fresh read.
- denied=needsRead=true;
- db=null;selection.clear();resetFilter();
- clearUndo();viewer.close();close();
- viewer.querySelector('img').alt='';
- $('#viewer-title').textContent='';
- for(const name of ['#head','#main','#mobile','#toast'])$(name).replaceChildren();
- connectionIssue(error.message);
- return true;
 }
 function applyInventory(next){
  // The display order also determines the order of the printed labels.
@@ -63,7 +47,7 @@ function applyInventory(next){
 }
 function canRefresh(){
  // Never replace a form, a confirmation or a live camera while the user is busy.
- return !denied&&!pending&&!document.hidden&&!viewer.open&&(!D.open||D.querySelector('.inside'));
+ return !pending&&!document.hidden&&!viewer.open&&!$('#print-preview')&&(!D.open||D.querySelector('.inside'));
 }
 async function refresh(){
  if(syncing||!canRefresh())return;
@@ -80,8 +64,7 @@ async function refresh(){
      if(box(active))detail(active,true);
      else{close();toast('Die Kiste wurde auf einem anderen Gerät gelöscht.')}
    }
- }catch(error){
-   if(denied||handleDenial(error))return;
+ }catch{
    if(db===before&&!pending){
      connectionIssue(db?'Verbindung unterbrochen. Der Bestand kann veraltet sein.':'Das Inventar konnte nicht geladen werden.');
      if(!db)$('#main').textContent='';
@@ -105,7 +88,6 @@ function write(method,path,data,record,done){
    try{
      saved=await writeInventory(method,path,data,record?.rev);
    }catch(error){
-     if(denied||handleDenial(error))return;
      const known=error instanceof ApiError&&[404,409,412,413,415,422,428].includes(error.status);
      const conflict=known&&[404,409,412].includes(error.status);
      if(!known){
@@ -129,10 +111,9 @@ function write(method,path,data,record,done){
      }
      return;
    }
-   if(denied)return;
    connectionIssue();
    applyInventory(saved.inventory);
-   done(saved.id,saved.trash_id);
+   done(saved.id);
  }).catch(()=>{
    needsRead=true;
    connectionIssue('Bitte lade den Bestand neu.');
@@ -145,10 +126,7 @@ function write(method,path,data,record,done){
  });
  return queue;
 }
-function resetFilter(){
- term='';where=0;kind='all';sort='number';
- favoritesOnly=false;categoryFilter='';cableFilter=null;
-}
+function resetFilter(){term='';where=0;kind='all';sort='number'}
 function nav(k,m=false){
  if(k==='scan')return `<button class="mob-scan" data-action="scan"><span>${I('scan-qr-code',25)}</span>Scannen</button>`;
  const p=pages[k];
@@ -159,38 +137,30 @@ function layout(){
  $('#head').innerHTML=`<div class="top wrap">
  <button class="brand" data-action="page" data-id="boxes" aria-label="Sortlist Start"><img src="./assets/mark.svg" alt="" width="34" height="36">Sortlist</button>
  <nav aria-label="Hauptnavigation">${Object.keys(pages).map(k=>nav(k)).join('')}</nav>
- <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button>
- <button class="profile" data-action="trash" aria-label="Papierkorb" title="Papierkorb">${I('trash-2',20)}</button>
- <button class="profile" data-action="about" aria-label="Über Sortlist" title="Über Sortlist">${I('settings',21)}</button></div></div>`;
+ <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button><button class="profile" data-action="about" aria-label="Über Sortlist" title="Über Sortlist">${I('settings',21)}</button></div></div>`;
  $('#mobile').innerHTML=['boxes','items','scan','places','print'].map(k=>nav(k,true)).join('');
 }
 function render(){
  layout();
  let isBox=page==='boxes',isLabel=page==='print',canFilter=isBox||page==='items';
  let numb=isBox?db.boxes.length:page==='items'?db.boxes.flatMap(b=>b.items).length:db.places.length;
- let action=isBox?'newbox':page==='places'?'newplace':isLabel?'pdf':'newitem';
- let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'PDF erstellen':'Hinzufügen';
+ let action=isBox?'newbox':page==='places'?'newplace':isLabel?'print-preview':'newitem';
+ let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'Druckvorschau':'Hinzufügen';
  let filt=where||kind!=='all'||sort!=='number';
  $('#main').innerHTML=`<div class="wrap content">
  <div class="heading"><h1>${pages[page][2]}${!isLabel?` <span>${numb}</span>`:''}</h1>
- <button class="primary" data-action="${action}" ${isLabel&&!selection.size?'disabled':''}>${I(isLabel?'file-down':'plus',21)}${add}</button></div>
+ <button class="primary" data-action="${action}" ${isLabel&&!selection.size?'disabled':''}>${I(isLabel?'printer':'plus',21)}${add}</button></div>
  ${canFilter?`<div class="bar"><label class="search">${I('search',21)}
  <input id="q" type="search" autocomplete="off" placeholder="${isBox?(window.innerWidth<435?'Kisten und Inhalte':'Kisten und Inhalte durchsuchen'):'Gegenstände suchen'}" aria-label="Inventar durchsuchen" value="${E(term)}">${term?'':'<kbd>/</kbd>'}</label>
  <button class="outline filters ${filt?'on':''}" data-action="filter" aria-label="Filtern und sortieren">${I('sliders-horizontal',18)}<span>Filter</span></button>
  ${isBox?`<div class="switch" role="group" aria-label="Darstellung">${['grid','list'].map((m,i)=>`<button aria-label="${i?'Listenansicht':'Rasteransicht'}" aria-pressed="${mode===m}" data-action="mode" data-id="${m}">${I(i?'list':'layout-grid',20)}</button>`).join('')}</div>`:''}</div>`:''}
- ${page==='items'?itemFilters():''}
  ${isLabel?`<section class="paper" aria-label="Druckeinstellungen"></section>
  <div class="label-selection"><b id="num">${selection.size} ausgewählt</b><button class="link" data-action="selectall">${selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen'}</button></div>
  <p class="label-tip">Drucke bei 100 % ohne Seitenanpassung. Prüfe die Position zuerst auf Normalpapier.</p>`:''}
  <div id="results"></div>
  <footer><button data-action="about">${I('info',15)} Über Sortlist</button><span>Gemeinsames Inventar</span></footer>
  </div>`;
- if(isLabel)printOptions.mount($('.paper'),selectedBoxes(),$('#main [data-action=pdf]'));
- if(page==='items')$('#category-filter').onchange=e=>{
-   categoryFilter=e.target.value;
-   e.target.classList.toggle('on',!!categoryFilter);
-   results();
- };
+ if(isLabel)printOptions.mount($('.paper'),selectedBoxes(),$('#main [data-action=print-preview]'));
  results();
 }
 function visual(b,s=''){
@@ -198,83 +168,27 @@ function visual(b,s=''){
  let pic=typeof im==='string'?`<img class="real" loading="lazy" decoding="async" alt="" src="${E(im)}">`:im>=0?`<div class="stock p${im}"></div>`:`<div class="unused">${I('package-open',55)}</div>`;
  return `<div class="art ${s}">${pic}</div>`
 }
-function card(b,matches){
+function card(b){
+ let matches=term.trim()?b.items.filter(a=>match(a.name,a.note)).map(a=>a.name):[];
  return `<article class="card">
  <button class="tile" data-action="box" data-id="${b.id}" aria-label="${b.code} ${E(title(b))} öffnen">
  ${visual(b)}<span class="code">${b.code}</span>
  <div class="caption"><strong>${E(title(b))}</strong><div class="sub">${I('map-pin',16)}<span>${E(loc(b))}</span><em>·</em>${howMany(b.items.length)}</div>
- ${matches.length?`<div class="match">${I('search',14)}${E(matches[0].name)}${matches.length>1?' u. a.':''}</div>`:''}</div>
+ ${matches.length?`<div class="match">${I('search',14)}${E(matches[0])}${matches.length>1?' u. a.':''}</div>`:''}</div>
  </button><button class="qrbtn" data-action="qr" data-id="${b.id}" aria-label="QR-Code ${b.code}" title="QR-Code anzeigen">${I('qr-code',19)}</button>
  </article>`
 }
-const commonCategories=['Kabel','Werkzeug','Elektronik','Computerzubehör','Haushalt'];
-const commonConnectors=['USB-C','USB-A','USB-B','Micro-USB','Mini-USB','Lightning','HDMI','DisplayPort','RJ45','Klinke 3,5 mm','Cinch','Schuko'];
-const categoryKey=value=>value.trim().normalize('NFC').toLocaleLowerCase('de');
-const itemCategory=a=>a.category?'category:'+categoryKey(a.category):'none';
-const byName=(a,b)=>a.localeCompare(b,'de',{numeric:true});
-const byFavorite=(a,b)=>Number(b.favorite)-Number(a.favorite);
-const hasCable=a=>!!(a?.connector_a||a?.connector_b||a?.length_cm);
-const meters=cm=>cm?(cm/100).toLocaleString('de-DE',{useGrouping:false}) : '';
-function choices(values,key){
- const unique=new Map();
- for(const value of values){
-   if(!value)continue;
-   const id=key(value);
-   if(id&&!unique.has(id))unique.set(id,value);
- }
- return [...unique.values()].sort(byName);
-}
-function categories(){
- return choices(db.boxes.flatMap(b=>b.items.map(a=>a.category)),categoryKey);
-}
-function connectors(){
- const used=db.boxes.flatMap(b=>b.items.flatMap(a=>[a.connector_a,a.connector_b]));
- return choices([...commonConnectors,...used],normalize);
-}
-function itemFilters(){
- const options=categories().map(name=>['category:'+categoryKey(name),name]);
- // If an edit removed the last item in a category, do not leave an invisible filter.
- if(categoryFilter&&categoryFilter!=='none'&&!options.some(([key])=>key===categoryFilter))categoryFilter='';
- const summary=cableFilter?[cableFilter.a,cableFilter.b,cableFilter.minCm?'ab '+meters(cableFilter.minCm)+' m':''].filter(Boolean).join(' · '):'';
- return `<div class="item-filters" role="group" aria-label="Gegenstände filtern">
-   <button class="outline" data-action="favorites" aria-pressed="${favoritesOnly}" aria-label="Nur Favoriten">${star}<span>Favoriten</span></button>
-   <div class="select"><select id="category-filter" aria-label="Nach Kategorie filtern" class="${categoryFilter?'on':''}">
-    ${[['','Kategorie'],['none','Ohne Kategorie'],...options].map(([key,label])=>`<option value="${E(key)}" ${key===categoryFilter?'selected':''}>${E(label)}</option>`).join('')}
-   </select>${I('chevron-down',16)}</div>
-   <button class="outline ${cableFilter?'on':''}" data-action="cablefilter">${I('cable',18)}Kabelfinder</button>
- </div>
- ${summary?`<button class="chip cable-summary" data-action="clearcable" aria-label="Kabelfilter entfernen, ${E(summary)}">${E(summary)}${I('x',15)}</button>`:''}`;
-}
-function cableDescription(a){
- const ends=[a.connector_a,a.connector_b].filter(Boolean).join(' ↔ ');
- return [ends,a.length_cm?meters(a.length_cm)+' m':''].filter(Boolean).join(' · ');
-}
-function matchItem(match,a,...context){
- return match(a.name,a.note,a.category,a.connector_a,a.connector_b,a.length_cm?meters(a.length_cm)+' m':'',...context);
-}
 function results(){
  const el=$('#results');
- const match=createMatcher(term);
  let html='';
  let list=db.boxes.filter(b=>!where||where===b.loc);
- if(sort==='name')list.sort((a,b)=>byName(title(a),title(b)));
+ if(sort==='name')list.sort((a,b)=>title(a).localeCompare(title(b),'de'));
  if(page==='boxes'){
-  const cards=[];
-  for(const b of list){
-   if(kind!=='all'&&(kind==='full')!==!!b.items.length)continue;
-   const boxFields=[b.code,title(b),loc(b)];
-   const hit=match(...boxFields);
-   const matches=hit?[]:b.items.filter(a=>matchItem(match,a,...boxFields));
-   if(hit||matches.length)cards.push(card(b,matches));
-  }
-  if(cards.length)html=`<div class="tiles ${mode}">${cards.join('')}</div>`;
+  const filtered=list.filter(b=>(kind==='all'||(kind==='full')===!!b.items.length)&&(match(b.code,b.name,loc(b),title(b))||b.items.some(a=>match(a.name,a.note))));
+  if(filtered.length)html=`<div class="tiles ${mode}">${filtered.map(card).join('')}</div>`;
  } else if(page==='items'){
-  const items=list.flatMap(b=>b.items.filter(a=>
-    (!favoritesOnly||a.favorite)&&(!categoryFilter||itemCategory(a)===categoryFilter)&&
-    (kind==='all'||(kind==='counted')===(a.n!=null))&&
-    (!cableFilter||matchesCable(a,cableFilter))&&matchItem(match,a,b.code,b.name,loc(b))
-  ).map(a=>[b,a]));
-  items.sort(([,a],[,b])=>byFavorite(a,b)||(sort==='name'?byName(a.name,b.name):0));
+  const items=list.flatMap(b=>b.items.filter(a=>match(b.code,b.name,a.name,a.note,loc(b))&&(kind==='all'||(kind==='counted')===(a.n!=null))).map(a=>[b,a]));
+  if(sort==='name')items.sort((a,b)=>a[1].name.localeCompare(b[1].name,'de'));
   if(items.length)html=`<div class="rows">${items.map(([b,a])=>row(b,a,true)).join('')}</div>`;
  } else if(page==='places'){
   html=`<div class="locations">${db.places.map(p=>{
@@ -283,23 +197,19 @@ function results(){
     <div class="tags">${bs.map(b=>`<button data-action="box" data-id="${b.id}" title="${E(title(b))}">${b.code}</button>`).join('')}</div>
     <button class="outline" data-action="byplace" data-id="${p.id}">Kisten anzeigen</button></section>`}).join('')}</div>`;
  } else {
-  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b)}<div><strong>${b.code}</strong><small>${E(title(b))}</small></div></label>`).join('')}</div>`
+  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b)}<div><strong>${b.code}</strong>${b.name.trim()?`<small>${E(b.name)}</small>`:'<small class="write-line" aria-label="Zum Beschriften"></small>'}</div></label>`).join('')}</div>`
  }
- const filtersActive=term.trim()||where||kind!=='all'||favoritesOnly||categoryFilter||cableFilter;
+ const filtersActive=term.trim()||where||kind!=='all';
  el.innerHTML=(where&&page!=='places'&&page!=='print'?`<button class="chip" data-action="clear">${I('map-pin',15)}${E(db.places.find(l=>l.id===where)?.name)}${I('x',15)}</button>`:'')+(html||`<div class="nothing">${I('package-search',40)}<h2>${filtersActive?'Keine Treffer':'Noch keine Einträge'}</h2><button class="link" data-action="${filtersActive?'clear':page==='items'?'newitem':'newbox'}">${filtersActive?'Suche und Filter zurücksetzen':page==='items'?'Gegenstand hinzufügen':'Kiste anlegen'}</button></div>`);
 }
 function row(b,a,all=false){
- const extra=all?[b.code,b.name,loc(b)].filter(Boolean).join(' · '):a.note;
- const meta=[a.category,cableDescription(a)].filter(Boolean).join(' · ');
- const favoriteLabel=a.favorite?'Aus Favoriten entfernen':'Zu Favoriten hinzufügen';
+ const extra=all?[b.code,title(b),loc(b)].join(' · '):a.note;
  const hasPhoto=typeof a.img==='string';
  const preview=hasPhoto?`<button type="button" class="thumbnail" data-action="preview" data-id="${b.id}" data-key="${a.id}" aria-label="Foto von ${E(a.name)} vergrößern"><img loading="lazy" decoding="async" src="${E(a.thumb)}" alt=""></button>`:'';
  const fallback=all?visual(b,'mini'):`<span class="itemicon">${I(['usb','cable','cable','plug','wrench','cpu'][Number(b.img)]||'package',21)}</span>`;
- return `<div class="row">
- <button class="favorite" data-action="favorite" data-id="${b.id}" data-key="${a.id}" aria-pressed="${!!a.favorite}" title="${favoriteLabel}" aria-label="${E(a.name)} · ${favoriteLabel}">${star}</button>
- ${preview}<button data-action="item" data-id="${b.id}" data-key="${a.id}" class="rowbody">
+ return `<div class="row">${preview}<button data-action="item" data-id="${b.id}" data-key="${a.id}" class="rowbody">
  ${hasPhoto?'':fallback}
- <div><b>${E(a.name)}</b>${meta?`<small class="item-meta">${E(meta)}</small>`:''}${extra?`<small>${E(extra)}</small>`:''}</div></button>
+ <div><b>${E(a.name)}</b>${extra?`<small>${E(extra)}</small>`:''}</div></button>
  ${a.n==null?`<button class="uncounted" data-action="item" data-id="${b.id}" data-key="${a.id}" title="Menge optional">Ohne Menge</button>`:`<div class="step"><button aria-label="${E(a.name)} verringern" data-action="dec" data-id="${b.id}" data-key="${a.id}" ${a.n===0?'disabled':''}>${I('minus',16)}</button><button title="Menge eingeben" aria-label="${E(a.name)} ${a.n} Stück bearbeiten" data-action="item" data-id="${b.id}" data-key="${a.id}">${a.n}</button><button aria-label="${E(a.name)} erhöhen" data-action="inc" data-id="${b.id}" data-key="${a.id}" ${a.n>=99999?'disabled':''}>${I('plus',16)}</button></div>`}
  </div>`
 }
@@ -309,51 +219,13 @@ function codeSvg(b){
  return `<svg role="img" aria-label="QR-Code für ${b.code}" viewBox="-4 -4 ${n+8} ${n+8}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${n+8}" height="${n+8}" fill="white"/><path d="${path}"/></svg>`;
 }
 function modal(title,inner,goBack=null){
- trash.stop();
  if(stopCam)stopCam();
  back=goBack;
  D.innerHTML=`<div class="sheethead">${back?`<button class="icon" aria-label="Zurück" data-action="back">${I('chevron-left',23)}</button>`:''}<h2>${E(title)}</h2><button class="icon" aria-label="Schließen" data-action="close">${I('x',22)}</button></div><div class="sheetbody">${inner}<p id="error" role="alert"></p></div>`;
  D.setAttribute('aria-label',title);
  if(!D.open)D.showModal();document.body.classList.add('locked');D.scrollTop=0;
- placeUndo();
 }
-function close(){
- trash.stop();
- if(stopCam)stopCam();
- D.close();document.body.classList.remove('locked');D.innerHTML='';active=null;back=null;
- placeUndo();queueMicrotask(refresh);
-}
-let undo,undoTimer;
-function clearUndo(){
- clearTimeout(undoTimer);
- undo?.remove();undo=null;
-}
-function placeUndo(){
- // An open native dialog makes buttons outside it inert.
- if(!undo)return;
- if(Date.now()>=undo.until)return clearUndo();
- (D.open&&D.querySelector('.inside')?D:document.body).append(undo);
-}
-function offerUndo(label,trashId){
- clearUndo();
- if(!trashId)return;
- undo=document.createElement('div');
- undo.id='undo';
- undo.setAttribute('role','status');
- undo.until=Date.now()+10000;
- undo.innerHTML=`<span>${E(label)} gelöscht</span><button type="button">${I('rotate-ccw',17)}Rückgängig</button>`;
- undo.querySelector('button').onclick=()=>{
-   if(pending||!undo)return;
-   if(Date.now()>=undo.until)return clearUndo();
-   clearUndo();
-   write('POST','trash/'+trashId+'/restore',{},null,()=>{
-     if(active&&box(active))detail(active,true);
-     else toast('Wiederhergestellt');
-   });
- };
- placeUndo();
- undoTimer=setTimeout(clearUndo,10000);
-}
+function close(){if(stopCam)stopCam();D.close();document.body.classList.remove('locked');D.innerHTML='';active=null;back=null;queueMicrotask(refresh)}
 function fail(m){if($('#error')?.textContent===m)return;if($('#error')){$('#error').textContent=m;$('#error').scrollIntoView({block:'nearest'})}else toast(m)}
 function detail(k,preserve=false){
  const b=box(k);if(!b)return;
@@ -363,7 +235,7 @@ function detail(k,preserve=false){
  <div class="hero">${visual(b,'medium')}<div><h3>${E(title(b))}</h3><div class="sub">${I('map-pin',16)}${E(loc(b))}</div></div></div>
  <div class="pair"><button data-action="editbox" data-id="${k}" class="outline">${I('pencil',17)}Bearbeiten</button><button data-action="qr" data-id="${k}" class="outline">${I('qr-code',18)}QR-Code</button></div>
  <div class="sect"><h3>Inhalt <span>${b.items.length}</span></h3></div>
- <div class="inside">${[...b.items].sort(byFavorite).map(a=>row(b,a)).join('')||'<p class="hint">In dieser Kiste ist noch nichts erfasst.</p>'}</div>
+ <div class="inside">${b.items.map(a=>row(b,a)).join('')||'<p class="hint">In dieser Kiste ist noch nichts erfasst.</p>'}</div>
  <button data-action="newitem" data-id="${k}" class="primary wide">${I('plus')}Gegenstand hinzufügen</button>`);
  D.scrollTop=scroll;
 }
@@ -377,66 +249,6 @@ function select(name,choices,val){return `<div class="select"><select name="${na
 function field(name,text,v='',ph='',extra=''){return `<label>${E(text)}<input name="${name}" value="${E(v)}" placeholder="${E(ph)}" ${extra}></label>`}
 const submit=(t='Speichern')=>`<button type="submit" class="primary wide">${I('check',19)}${t}</button>`;
 const byLoc=()=>db.places.map(p=>[p.id,p.name]);
-function suggestions(id,values){
- return `<datalist id="${id}">${values.map(v=>`<option value="${E(v)}"></option>`).join('')}</datalist>`;
-}
-function lengthInput(label,cm){
- return field('length_m',label,meters(cm),'z. B. 1,5','inputmode="decimal" maxlength="7" autocomplete="off"');
-}
-function readLength(form){
- const input=form.elements.length_m;
- const value=input.value.trim().replace(',','.');
- if(!value)return null;
- const cm=Math.round(Number(value)*100);
- if(!/^(?:\d{1,4}(?:\.\d{1,2})?|\.\d{1,2})$/.test(value)||cm<1){
-  const details=input.closest('details');
-  if(details)details.open=true;
-  input.focus();
-  fail('Bitte gib die Länge in Metern von 0,01 bis 9999,99 an.');
-  return undefined;
- }
- return cm;
-}
-function itemFields(a){
- const list=choices([...categories(),...commonCategories],categoryKey);
- return `${field('category','Kategorie (optional)',a?.category,'Auswählen oder eigene eingeben','maxlength="45" list="category-list" autocomplete="off"')}
- ${suggestions('category-list',list)}
- <details class="cable-details" ${hasCable(a)?'open':''}>
-  <summary>${I('cable',19)}Anschlüsse und Kabellänge${I('chevron-down',17)}</summary>
-  <div class="cable-ends">
-   ${field('connector_a','Anschluss 1',a?.connector_a,'z. B. USB-C','maxlength="40" list="connector-list" autocomplete="off"')}
-   ${field('connector_b','Anschluss 2',a?.connector_b,'z. B. HDMI','maxlength="40" list="connector-list" autocomplete="off"')}
-  </div>
-  ${suggestions('connector-list',connectors())}
-  ${lengthInput('Kabellänge in Metern',a?.length_cm)}
- </details>`;
-}
-function findCable(){
- const names=choices([cableFilter?.a,cableFilter?.b,...connectors()],normalize);
- const options=[['','Beliebig'],...names.map(v=>[v,v])];
- modal('Kabelfinder',`<form id="cablefilter">
-  <p class="hint">Wähle einen oder beide Anschlüsse. Die Reihenfolge ist egal.</p>
-  <div class="cable-ends">
-   <label>Anschluss 1${select('connector_a',options,cableFilter?.a)}</label>
-   <label>Anschluss 2${select('connector_b',options,cableFilter?.b)}</label>
-  </div>
-  ${lengthInput('Mindestlänge in Metern',cableFilter?.minCm)}
-  <p class="hint">Trage beim Gegenstand unter „Anschlüsse und Kabellänge“ die passenden Angaben ein. Die Suche nutzt diese Felder.</p>
-  ${submit('Kabel finden')}
-  ${cableFilter?'<button type="button" class="link" data-action="clearcable">Kabelfilter entfernen</button>':''}
- </form>`);
- const form=$('#cablefilter');
- form.onsubmit=e=>{
-   e.preventDefault();
-   const minCm=readLength(form);
-   if(minCm===undefined)return;
-   const a=form.elements.connector_a.value,b=form.elements.connector_b.value;
-   if(!a&&!b&&!minCm)return fail('Wähle einen Anschluss oder gib eine Mindestlänge ein.');
-   cableFilter={a,b,minCm:minCm||0};
-   close();render();
- };
-}
-
 function filter(){
  modal('Filtern und sortieren',`<form id="filters">
  <label>Lagerort${select('loc',[[0,'Alle Lagerorte'],...byLoc()],where)}</label>
@@ -563,111 +375,26 @@ function boxForm(k){
    });
  };
 }
-function duplicateSummary(b,a){
- const meta=[loc(b),b.name,a.category,cableDescription(a),a.note].filter(Boolean).join(' · ');
- return `<div class="duplicate-info"><strong>${b.code} · ${E(a.name)}</strong>
- <span>${a.n==null?'Ohne Stückzahl':a.n+' Stück'}</span><small>${E(meta)}</small></div>`;
-}
-function increaseStock(form,b,a,button,hasExtras){
- // Keep the entire draft, including the selected photo, available on cancel.
- const draftBack=back,heading=D.querySelector('h2'),original=heading.textContent;
- const step=document.createElement('form');
- step.id='increase-stock';
- const max=99999-a.n;
- step.innerHTML=`${duplicateSummary(b,a)}
- ${field('add','Wie viele kommen dazu?',form.elements.qty.value||1,'',
-   'required type="number" inputmode="numeric" min="1" step="1" max="'+max+'"')}
- <output class="number-preview"></output>
- ${hasExtras?'<p class="hint">Nur die Stückzahl ändert sich. Neue Angaben und Fotos aus dem Entwurf gehen beim Speichern verloren.</p>':''}
- ${submit('Bestand erhöhen')}<button type="button" class="link">Abbrechen</button>`;
- function cancel(){
-   if(pending)return;
-   back=draftBack;
-   heading.textContent=original;
-   D.setAttribute('aria-label',original);
-   step.replaceWith(form);
-   $('#error').textContent='';
-   button.focus();
- }
- back=cancel;
- heading.textContent='Bestand erhöhen';
- D.setAttribute('aria-label',heading.textContent);
- form.replaceWith(step);
- $('#error').textContent='';
- step.querySelector('.link').onclick=cancel;
- const amount=step.elements.add;
- const preview=step.querySelector('output');
- amount.oninput=()=>{
-   preview.textContent=amount.validity.valid
-     ? a.n+' → '+(a.n+amount.valueAsNumber)+' Stück in '+b.code
-     : 'Bitte gib eine ganze Zahl zwischen 1 und '+max+' ein.';
- };
- amount.oninput();
- amount.focus();
- amount.select();
- step.onsubmit=e=>{
-   e.preventDefault();
-   if(pending||!amount.validity.valid)return;
-   // The existing revision protects against another device changing the item.
-   // Omitted optional details and the photo stay exactly as stored.
-   const data={box:b.id,name:a.name,n:a.n+amount.valueAsNumber,note:a.note};
-   write('PUT','items/'+a.id,data,a,()=>detail(b.id));
- };
-}
-function duplicateHints(form,photo){
- const names=new Map();
- for(const b of db.boxes)for(const a of b.items){
-   const key=duplicateKey(a.name);
-   if(!key)continue;
-   if(!names.has(key))names.set(key,[]);
-   names.get(key).push([b,a]);
- }
- const panel=form.querySelector('.duplicates'),save=form.querySelector('button[type=submit]');
- const name=form.elements.namedItem('name');
- name.oninput=()=>{
-   const matches=names.get(duplicateKey(name.value))||[];
-   panel.hidden=!matches.length;
-   save.innerHTML=I('check',19)+(matches.length?'Trotzdem neu anlegen':'Hinzufügen');
-   panel.innerHTML=`<strong>Bereits vorhanden (${matches.length})</strong><div class="duplicate-list">`+
-     matches.map(([b,a],i)=>`<div class="duplicate">${duplicateSummary(b,a)}
-       ${a.n!=null&&a.n<99999?`<button type="button" class="outline" data-match="${i}">Bestand erhöhen</button>`:''}</div>`).join('')+'</div>';
-   panel.onclick=e=>{
-     const button=e.target.closest('button[data-match]');
-     if(!button||pending||save.disabled)return;
-     const [b,a]=matches[button.dataset.match];
-     const extras=photo().img||['category','connector_a','connector_b','length_m','note']
-       .some(key=>form.elements[key].value.trim());
-     increaseStock(form,b,a,button,extras);
-   };
- };
-}
 function itemForm(k,itemId){
  const b=box(k)||db.boxes.find(v=>!where||where===v.loc)||db.boxes[0];if(!b)return boxForm();
  const a=b.items.find(v=>v.id===itemId);
  modal(a?'Gegenstand bearbeiten':'Neuer Gegenstand',`<form id="itemform">
  ${field('name','Bezeichnung',a?.name,'z. B. HDMI-Kabel','required maxlength="100"')}
- ${a?'':'<section class="duplicates" aria-live="polite" hidden></section>'}
  ${photoField(true)}
  <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.code+' · '+title(v)]),b.id)}</label>
  ${field('qty','Stückzahl (optional)',a?.n??'','Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
- ${itemFields(a)}
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
  ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
  </form>`,active?()=>detail(b.id):null);
  const form=$('#itemform');
  const photo=photoEditor(form,a?.img);
- if(!a)duplicateHints(form,photo);
  form.onsubmit=e=>{
    e.preventDefault();
    if(form.querySelector('button[type=submit]').disabled)return;
    const f=new FormData(form),target=box(f.get('target'));
    const fields={name:String(f.get('name')).trim(),note:String(f.get('note')).trim(),n:f.get('qty')===''?null:Number(f.get('qty'))};
    if(!fields.name)return fail('Bitte gib eine Bezeichnung ein.');
-   const length_cm=readLength(form);
-   if(length_cm===undefined)return;
-   const connector_a=f.get('connector_a').trim(),connector_b=f.get('connector_b').trim();
-   if([connector_a,connector_b].some(v=>v&&!normalize(v)))return fail('Gib für den Anschluss einen Namen ein, z. B. USB-C.');
-   const data={...fields,box:target.id,category:f.get('category').trim(),connector_a,connector_b,length_cm,...photo()};
+   const data={...fields,box:target.id,...photo()};
    write(a?'PUT':'POST',a?'items/'+a.id:'items',data,a,()=>{
      if(active||!a||target!==b)detail(target.id);
      else{close();toast('Gespeichert in '+target.code)}
@@ -772,10 +499,7 @@ function toPage(k){close();resetFilter();page=k;render();window.scrollTo(0,0)}
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-action]');if(!btn)return;
  const {action,id:k,key:ix}=btn.dataset;
- if(action==='refresh'&&!pending){
-   if(denied){denied=false;refresh();return}
-   close();refresh();return;
- }
+ if(action==='refresh'&&!pending){close();refresh();return}
  if(!db||(pending&&action!=='inc'&&action!=='dec'))return;
  const b=box(k),a=b?.items.find(i=>i.id===Number(ix));
  switch(action){
@@ -784,26 +508,9 @@ document.addEventListener('click',async e=>{
   case 'box':detail(k);break;
   case 'qr':showCode(k);break;
   case 'filter':filter();break;
-  case 'favorites':
-   favoritesOnly=!favoritesOnly;
-   btn.setAttribute('aria-pressed',favoritesOnly);
-   results();
-   break;
-  case 'cablefilter':findCable();break;
-  case 'clearcable':cableFilter=null;close();render();break;
-  case 'favorite':
-   if(!a)return;
-   write('PUT','items/'+a.id+'/favorite',{favorite:!a.favorite},a,()=>{
-     if(active&&box(active))detail(active,true);
-     const root=active?D:$('#results');
-     root.querySelector(`[data-action="favorite"][data-key="${a.id}"]`)?.focus({preventScroll:true});
-     toast(a.favorite?'Aus Favoriten entfernt':'Zu Favoriten hinzugefügt');
-   });
-   break;
   case 'clear':resetFilter();close();render();break;
   case 'byplace':toPage('boxes');where=Number(k);render();break;
   case 'about':about();break;
-  case 'trash':clearUndo();trash.open();break;
   case 'close':close();break;
   case 'back':if(back)back();else close();break;
   case 'newbox':boxForm();break;
@@ -820,23 +527,22 @@ document.addEventListener('click',async e=>{
    });
    break;
   case 'delitem':
-   confirmDialog('Gegenstand löschen?',a.name+' aus '+b.code+' für 30 Tage in den Papierkorb verschieben?','Löschen',()=>{
-     write('DELETE','items/'+a.id,undefined,a,(_,trashId)=>{
+   confirmDialog('Gegenstand löschen?',a.name+' aus '+b.code+' entfernen?','Löschen',()=>{
+     write('DELETE','items/'+a.id,undefined,a,()=>{
        if(active)detail(k);
-       else close();
-       offerUndo(a.name,trashId);
+       else{close();toast('Gegenstand entfernt')}
      });
    },()=>itemForm(k,a.id));break;
   case 'delbox':
    if(b.items.length)return;
-   confirmDialog(b.code+' löschen?','Die Kiste bleibt 30 Tage im Papierkorb. Ihr QR-Code funktioniert wieder, wenn du sie wiederherstellst.','Löschen',()=>{
-     write('DELETE','boxes/'+k,undefined,b,(_,trashId)=>{close();offerUndo(b.code,trashId)});
+   confirmDialog(b.code+' löschen?','Der QR-Code für '+b.code+' verliert damit seine Funktion.','Löschen',()=>{
+     write('DELETE','boxes/'+k,undefined,b,()=>{close();toast('Kiste gelöscht')});
    },()=>boxForm(k));break;
   case 'delplace':{
    const place=db.places.find(p=>p.id===Number(k));
    if(!place||db.boxes.some(v=>v.loc===place.id)||db.places.length<2)return;
-   confirmDialog('Ort löschen?',place.name+' für 30 Tage in den Papierkorb verschieben?','Löschen',()=>{
-     write('DELETE','places/'+place.id,undefined,place,(_,trashId)=>{close();offerUndo(place.name,trashId)});
+   confirmDialog('Ort löschen?','Diesen leeren Lagerort entfernen?','Löschen',()=>{
+     write('DELETE','places/'+place.id,undefined,place,()=>{close();toast('Ort gelöscht')});
    },()=>placeForm(place.id));break;
   }
   case 'scan':scan();break;
@@ -845,15 +551,10 @@ document.addEventListener('click',async e=>{
    document.querySelectorAll('[data-label]').forEach(input=>input.checked=selection.has(input.dataset.label));
    updateLabelSelection();break;
   case 'singlepdf':selection=new Set([k]);toPage('print');break;
-  case 'pdf':{
+  case 'print-preview':
    if(page!=='print'||!selection.size||btn.disabled)return;
-   try{
-    const {blob,filename}=printOptions.pdf();
-    const link=document.createElement('a');const url=URL.createObjectURL(blob);
-    link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),90000);
-   }catch{fail('PDF konnte nicht erstellt werden.')}
+   try{printOptions.preview()}catch{fail('Druckvorschau konnte nicht geöffnet werden.')}
    break;
-  }
  }
 });
 document.addEventListener('change',e=>{
@@ -878,27 +579,11 @@ D.addEventListener('cancel',e=>{
  e.preventDefault();
  if(!pending)close();
 });
-// A drag from an input to the backdrop can produce a click targeting the dialog.
-// Only dismiss if the press and the release were both on the backdrop.
-function onBackdrop(event){
- if(event.target!==D)return false;
- const r=D.getBoundingClientRect();
- return event.clientY<r.top||event.clientY>r.bottom||event.clientX<r.left||event.clientX>r.right;
-}
-let pressedBackdrop=false;
-D.addEventListener('pointerdown',e=>{
- pressedBackdrop=e.isPrimary&&e.button===0&&onBackdrop(e);
-},true);
-D.addEventListener('pointercancel',()=>{pressedBackdrop=false});
-D.addEventListener('click',e=>{
- const dismiss=pressedBackdrop&&!pending&&onBackdrop(e);
- pressedBackdrop=false;
- if(dismiss)close();
-});
+D.addEventListener('click',e=>{if(pending||e.target!==D)return;const r=D.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)close()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stopCam&&D.querySelector('video')?.srcObject)close()});
 window.addEventListener('pagehide',()=>{if(stopCam)close()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 window.addEventListener('online',refresh);
-window.addEventListener('pageshow',()=>{placeUndo();refresh()});
+window.addEventListener('pageshow',refresh);
 setInterval(refresh,5000);
 refresh();

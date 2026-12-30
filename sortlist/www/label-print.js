@@ -1,5 +1,5 @@
 import { defaultFormat, formats, paperSizes as sizes } from './formats.js'
-import { buildLabels, validateLayout } from './labels.js'
+import { buildLabels, previewPages, validateLayout } from './labels.js'
 
 const preference = 'sortlist.label-paper.v1'
 const fields = [
@@ -35,7 +35,7 @@ function loadPaper() {
 export function createPrintOptions({icon, modal, close}) {
   let {current, saved, favorites} = loadPaper()
   let skip = 0
-  let root, boxes, download
+  let root, boxes, previewButton
   const get = selector => root.querySelector(selector)
 
   function savePaper() {
@@ -49,7 +49,7 @@ export function createPrintOptions({icon, modal, close}) {
     if (next.id === 'custom') saved = next
     skip = 0
     savePaper()
-    mount(root, boxes, download)
+    mount(root, boxes, previewButton)
     get('#label-format').focus({preventScroll:true})
   }
 
@@ -131,7 +131,7 @@ export function createPrintOptions({icon, modal, close}) {
   function mount(node, selected, button) {
     root = node
     boxes = selected
-    download = button
+    previewButton = button
     const total = capacity(current)
     root.innerHTML = `<div class="label-controls">
       <div class="label-format-line"><label for="label-format">Druckformat</label>
@@ -230,7 +230,7 @@ export function createPrintOptions({icon, modal, close}) {
     get('#label-reuse').hidden = !valid || skip === 0 || current.cutLines || current.id === 'custom'
     get('.label-step button:first-child').disabled = valid && skip === 0
     get('.label-step button:last-child').disabled = valid && skip === total-1
-    download.disabled = !valid || !count
+    previewButton.disabled = !valid || !count
     for (const slot of get('#label-grid').children) {
       const i = Number(slot.dataset.slot)
       const code = valid && i >= skip ? boxes[i-skip]?.code : null
@@ -242,12 +242,75 @@ export function createPrintOptions({icon, modal, close}) {
     }
   }
 
-  function pdf() {
-    if (download.disabled) return
-    const blob = buildLabels(boxes, current, skip)
-    const name = current.id === 'custom' ? 'Eigenes-Format' : current.id
-    return {blob, filename:'Sortlist-' + name + '-' + (boxes.length===1 ? boxes[0].code : 'Kisten') + '.pdf'}
+  function preview() {
+    if (previewButton.disabled || document.getElementById('print-preview')) return
+    const pages = previewPages(boxes, current, skip)
+    const view = document.createElement('main')
+    view.id = 'print-preview'
+    view.innerHTML = `<header class="preview-tools"><div class="wrap">
+      <button class="link" id="preview-back">${icon('arrow-left',18)}Zurück</button>
+      <div class="preview-title"><h1>Druckvorschau</h1><small></small></div>
+      <button class="outline" id="preview-save">${icon('file-down',18)}PDF speichern</button>
+      <button class="primary" id="preview-print">${icon('printer',18)}Drucken</button>
+      </div></header>
+      <p class="label-tip">Bei 100 % ohne Seitenanpassung drucken.</p>
+      <p class="label-error" role="alert"></p>`
+    view.querySelector('small').textContent = current.name + ' · ' + pages.length + (pages.length === 1 ? ' Seite' : ' Seiten')
+    view.append(...pages)
+
+    // Use the physical sheet size for the system print dialog, including custom stock.
+    const styles = document.querySelector('link[rel="stylesheet"]').sheet
+    let rule
+    try {
+      rule = styles.insertRule('@page { size: ' + current.paperWidth + 'mm ' + current.paperHeight + 'mm; margin: 0 }',
+        styles.cssRules.length)
+    } catch {
+      view.querySelector('.label-tip').textContent = 'Wähle im Druckdialog ' +
+        dimensions(current.paperWidth, current.paperHeight) + ' und 100 % ohne Seitenanpassung.'
+    }
+    const scroll = window.scrollY
+    const back = view.querySelector('#preview-back')
+    function leave() {
+      if (rule !== undefined) styles.deleteRule(rule)
+      document.removeEventListener('keydown', onKey)
+      document.body.classList.remove('previewing')
+      view.remove()
+      previewButton.focus({ preventScroll: true })
+      window.scrollTo(0, scroll)
+    }
+    function onKey(event) {
+      if (event.key === 'Escape') leave()
+    }
+    back.onclick = leave
+    view.querySelector('#preview-print').onclick = () => {
+      try { window.print() } catch {
+        view.querySelector('[role=alert]').textContent = 'Drucken ist hier nicht verfügbar. Du kannst die PDF speichern.'
+      }
+    }
+    view.querySelector('#preview-save').onclick = () => {
+      try {
+        const name = current.id === 'custom' ? 'Eigenes-Format' : current.id
+        const link = document.createElement('a')
+        const url = URL.createObjectURL(buildLabels(boxes, current, skip))
+        link.href = url
+        link.download = 'Sortlist-' + name + '-' + (boxes.length === 1 ? boxes[0].code : 'Kisten') + '.pdf'
+        view.append(link)
+        link.click()
+        link.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 90000)
+      } catch {
+        view.querySelector('[role=alert]').textContent = 'PDF konnte nicht gespeichert werden.'
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    document.body.append(view)
+    document.body.classList.add('previewing')
+    window.scrollTo(0, 0)
+    back.focus({ preventScroll: true })
+    // On partially used sheets, don't open on an apparently empty page.
+    const first = pages[0].querySelector('path')
+    if (first.getBoundingClientRect().bottom > window.innerHeight) first.scrollIntoView({ block: 'center' })
   }
 
-  return {mount, update, pdf}
+  return {mount, update, preview}
 }
