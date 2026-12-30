@@ -2,6 +2,7 @@
 
 ## 0.5.0
 
+- Neue QR-Codes aus Home Assistant enthalten einen App-Link direkt zur Kiste. Scanne den Code mit einer kompatiblen Handykamera und tippe auf den Link. **Scannen** in Sortlist liest auch bisherige Etiketten. Codes aus Sortlist Test führen zum getrennten Testbestand.
 - Unter **Neue Kiste → Mehrere** legst du 2 bis 100 Kisten am selben Lagerort an. Du siehst die Nummern vorab, kannst Namen einzeln eintragen oder frei lassen und anschließend nur die neuen Etiketten vorbereiten.
 - Beim Anlegen zeigt Sortlist vorhandene Gegenstände mit gleicher Bezeichnung oder einem bekannten Synonym. Du entscheidest, ob du eine Stückzahl erhöhst oder einen eigenen Eintrag anlegst.
 - Hol dir den zuletzt gelöschten Eintrag mit **Rückgängig** zehn Sekunden lang direkt zurück. Den gemeinsamen **Papierkorb** findest du oben neben dem Zahnrad. Nach 30 Tagen entfernt Sortlist die gelöschten Einträge samt Fotos endgültig aus der App.

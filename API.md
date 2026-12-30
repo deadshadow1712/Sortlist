@@ -8,7 +8,7 @@ Im Home-Assistant-Betrieb nimmt Sortlist nur Verbindungen vom Supervisor an. Der
 
 `GET ./api/inventory` liefert gemeinsam die Versionsnummer `version`, den letzten internen Kistenzähler `last`, die Liste `places` und die Liste `boxes`. Jede Kiste enthält ihre `items`. Die Antwort enthält ein `ETag`. Sende es als `If-None-Match`, damit die App bei unverändertem Bestand nur den Status 304 zurückgibt.
 
-- `boxes[].id` bleibt die feste Kennung für API-Aufrufe und QR-Codes, z. B. `K11` und `sortlist:v1:K11`.
+- `boxes[].id` ist die feste Kennung für API-Aufrufe und QR-Codes, etwa `K11`. In Home Assistant lautet der [App-Link](https://companion.home-assistant.io/docs/integrations/url-handler/) `homeassistant://navigate/app/<slug>/box/K11`. Sortlist liest den Slug aus dem aktuellen Home-Assistant-Panel. Der eingebaute Scanner akzeptiert Links zur eigenen App und das bisherige Format `sortlist:v1:K11`.
 - `boxes[].code` ist die sichtbare Nummer für die Oberfläche, die manuelle Eingabe und das Etikett, z. B. `DK01`. Sie kann sich beim Verschieben oder Umbenennen eines Lagerorts ändern.
 - `places[].prefix` und `places[].next_code` liefern Kürzel und Nummernvorschau. Der Server vergibt die Nummer beim Speichern. Bei gleichzeitigen Änderungen gilt die Nummer im zurückgegebenen Bestand.
 

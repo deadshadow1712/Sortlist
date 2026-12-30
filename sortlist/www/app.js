@@ -3,13 +3,14 @@ import {createTrash} from './trash.js';
 import {createPrintOptions} from './label-print.js';
 import {createMatcher, duplicateKey, matchesCable, normalize} from './search.js';
 import icons from './lib/icons.js';
-import qr from './lib/encode.mjs';
+import {boxSymbol, scannedId, subscribeToBoxes} from './box-links.js';
 
 const $=sel=>document.querySelector(sel);
 const E=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const I=(k,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.package}</svg>`;
 const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
-const printOptions=createPrintOptions({icon:I,modal,close});
+let appSlug=null,requestedBox=null;
+const printOptions=createPrintOptions({icon:I,modal,close,getAppSlug:()=>appSlug});
 const selectedBoxes=()=>db.boxes.filter(b=>selection.has(b.id));
 const codeOrder=new Intl.Collator('de',{numeric:true});
 const D=$('#sheet');
@@ -63,7 +64,8 @@ function applyInventory(next){
 }
 function canRefresh(){
  // Never replace a form, a confirmation or a live camera while the user is busy.
- return !denied&&!pending&&!document.hidden&&!viewer.open&&!$('#print-preview')&&(!D.open||D.querySelector('.inside'));
+ return !denied&&!pending&&!document.hidden&&!viewer.open&&!$('#print-preview')&&
+   (!D.open||D.querySelector('.inside')||(requestedBox&&D.querySelector('.qrbig,.camera')));
 }
 async function refresh(){
  if(syncing||!canRefresh())return;
@@ -74,9 +76,18 @@ async function refresh(){
    if(db!==before||!canRefresh())return;
    needsRead=false;
    connectionIssue();
-   if(!next||db?.version===next.version)return;
-   applyInventory(next);
-   if(active){
+   const changed=next&&db?.version!==next.version;
+   if(changed)applyInventory(next);
+   // A warm app may get a 304. Resolve the requested ID even if nothing changed.
+   if(requestedBox&&db){
+     const id=requestedBox;
+     requestedBox=null;
+     if(box(id))detail(id);
+     else{
+       if(D.open)close();
+       toast('Diese Kiste ist nicht im Bestand.');
+     }
+   }else if(changed&&active){
      if(box(active))detail(active,true);
      else{close();toast('Die Kiste wurde auf einem anderen Gerät gelöscht.')}
    }
@@ -304,7 +315,7 @@ function row(b,a,all=false){
  </div>`
 }
 function codeSvg(b){
- const q=qr(0,'Q');q.addData('sortlist:v1:'+b.id);q.make();let n=q.getModuleCount(),path='';
+ const q=boxSymbol(b.id,appSlug);let n=q.getModuleCount(),path='';
  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))path+=`M${x} ${y}h1v1h-1z`;
  return `<svg role="img" aria-label="QR-Code für ${b.code}" viewBox="-4 -4 ${n+8} ${n+8}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${n+8}" height="${n+8}" fill="white"/><path d="${path}"/></svg>`;
 }
@@ -369,7 +380,8 @@ function detail(k,preserve=false){
 }
 function showCode(k){
  const b=box(k);
- modal('QR-Code',`<div class="qrbig">${codeSvg(b)}<h3>${b.code} · ${E(title(b))}</h3><p class="hint">Mit dem Sortlist-Scanner öffnen. Der QR-Code bleibt auch bei einem Lagerortwechsel gültig.</p></div>
+ const hint=appSlug?'Mit der Handykamera scannen und den Link antippen. Home Assistant öffnet diese Kiste.':'Mit dem Sortlist-Scanner öffnen.';
+ modal('QR-Code',`<div class="qrbig">${codeSvg(b)}<h3>${b.code} · ${E(title(b))}</h3><p class="hint">${hint} Der QR-Code bleibt auch bei einem Lagerortwechsel gültig.</p></div>
  <button class="primary wide" data-action="singlepdf" data-id="${k}">${I('printer')}Einzeletikett vorbereiten</button>
  <button data-action="page" data-id="print" class="link wide">Zum Etikettenbogen</button>`,active?()=>detail(k):null)
 }
@@ -840,7 +852,7 @@ function scan(){
  modal('Kiste scannen',`<div class="camera"><video playsinline muted></video><div id="cammsg">${I('scan-qr-code',59)}<button class="primary" data-action="startcam">${I('camera',19)}Kamera starten</button></div></div>
  <label class="outline wide upload">${I('image',19)}QR-Code aus Foto lesen<input type="file" accept="image/*" class="hide" id="loadqr"></label>
  <div class="separator">oder</div>
- <form id="manual"><label>Kistennummer</label><div class="inline"><input name="number" aria-label="Kistennummer" placeholder="z. B. DK01" maxlength="18" autocapitalize="characters" required><button class="primary" type="submit">Öffnen</button></div></form>`);
+ <form id="manual"><label>Kistennummer</label><div class="inline"><input name="number" aria-label="Kistennummer" placeholder="z. B. DK01" maxlength="100" autocapitalize="characters" required><button class="primary" type="submit">Öffnen</button></div></form>`);
  const video=D.querySelector('video');
  let stream,timeout,cancelled=false;
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -848,12 +860,16 @@ function scan(){
  stopCam=()=>{cancelled=true;stop();stopCam=null};
  function openCode(payload,manual=false){
   // A QR payload always references the permanent ID. Typed numbers refer to the current label.
-  const raw=payload.trim().toUpperCase();
-  const qrId=/^SORTLIST:V1:(K\d{2,5})$/.exec(raw);
+  const raw=payload.trim();
+  const qrId=scannedId(raw,appSlug);
+  if(!qrId&&raw.startsWith('homeassistant://navigate/app/')){
+    fail('Dieser Link passt nicht zu dieser Sortlist-App. Prüfe, ob du Sortlist oder Sortlist Test geöffnet hast.');
+    return false;
+  }
   if(!manual&&!qrId){fail('Das ist kein Sortlist-Code. Scanne ein Kistenetikett oder gib die Nummer ein.');return false}
-  const m=/^([A-Z]*)\s*0*(\d{1,10})$/.exec(raw);
+  const m=/^([A-Z]*)\s*0*(\d{1,10})$/.exec(raw.toUpperCase());
   const code=m&&(m[1]||'K')+m[2].padStart(2,'0');
-  const found=qrId?box(qrId[1]):db.boxes.find(b=>b.code===code);
+  const found=qrId?box(qrId):db.boxes.find(b=>b.code===code);
   if(!found){fail('Keine passende Kiste gefunden. Prüfe den Code oder gib die Nummer ein.');return false}
   detail(found.id);return true;
  }
@@ -1016,4 +1032,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()}
 window.addEventListener('online',refresh);
 window.addEventListener('pageshow',()=>{placeUndo();refresh()});
 setInterval(refresh,5000);
+subscribeToBoxes((slug,id)=>{
+ appSlug=slug;
+ if(!id)return;
+ requestedBox=id;
+ refresh();
+});
 refresh();

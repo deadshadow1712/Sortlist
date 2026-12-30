@@ -65,7 +65,15 @@ Sortlist nimmt die Anfangsbuchstaben des ersten und letzten Wortes im Lagerort. 
 
 Beim Verschieben erhält die Kiste die nächste Nummer am Zielort. Auch wenn du einen Lagerort umbenennst und sich sein Kürzel ändert, bekommen die zugehörigen Kisten neue Nummern. Vergebene Nummern bleiben reserviert.
 
-**Alte Etiketten funktionieren weiterhin.** Der QR-Code bleibt mit derselben Kiste verknüpft. Tippe bei manueller Eingabe die aktuelle Nummer ein. Drucke das Etikett bei Bedarf neu, damit der Text zur neuen Nummer passt.
+**Alte Etiketten funktionieren weiterhin mit dem Sortlist-Scanner.** Der QR-Code bleibt mit derselben Kiste verknüpft. Tippe bei manueller Eingabe die aktuelle Nummer ein. Drucke das Etikett bei Bedarf neu, damit der Text zur neuen Nummer passt.
+
+## Kiste mit dem Handy öffnen
+
+1. Öffne in Home Assistant das QR-Symbol einer Kiste am Computer. So kannst du den Code vor dem Drucken ausprobieren.
+2. Scanne den Code mit der Handykamera und tippe auf den Hinweis für Home Assistant. Die eingerichtete Home-Assistant-App öffnet die Kiste. Bei mehreren Servern wähle den mit deinem Bestand.
+3. Erscheint kein App-Link, nutze in Sortlist **Scannen**. Manche Kameras erkennen nur Webadressen. Auch ältere Etiketten und Codes aus der lokalen Vorschau ohne Home Assistant brauchen den Sortlist-Scanner. Für den Direktaufruf druckst du diese Etiketten einmal neu.
+
+**Sortlist Test und Sortlist haben getrennte Bestände.** Ein neuer Testcode öffnet die Test-App. Drucke dauerhafte Etiketten für den Hauptbestand in der Haupt-App, sobald sie den Direktaufruf unterstützt. Du brauchst Zugriff auf die jeweilige App. Im QR-Code stehen nur die App-Kennung und die feste Kisten-ID. Name, Inhalt, Serveradresse und Zugangsdaten bleiben außen vor.
 
 ## Etiketten drucken
 
