@@ -342,7 +342,8 @@ class LocationLabels(LabelBrowser):
 class OptionalBoxName(LabelBrowser):
     def test_create_without_name_then_label_and_clear(self):
         page = self.open_labels()
-        self.assertTrue(page.request.post(self.url + "api/places", data={"name": "Dominik Keller"}).ok)
+        place = {"name": "Dominik Keller", "color": "teal"}
+        self.assertTrue(page.request.post(self.url + "api/places", data=place).ok)
         self.assertTrue(page.request.post(self.url + "api/boxes", data={"loc": 2, "name": "Audio"}).ok)
         page.reload()
         page.locator('[data-action="newbox"]').click()
@@ -357,6 +358,7 @@ class OptionalBoxName(LabelBrowser):
             page.locator('#sheet [data-action="singlepdf"]').click()
             self.preview_button.click()
             expect(self.sheets.locator("text")).to_have_text(["DK02", name] if name else ["DK02"])
+            expect(self.sheets.locator('rect[fill="#088781"]')).to_have_count(1)
             expect(self.sheets.locator("line")).to_have_count(0 if name else 1)
             path = self.sheets.locator("path").get_attribute("d")
             self.assertTrue(path)
@@ -403,7 +405,7 @@ class BoxNumbers(LabelBrowser):
         expect(number).to_have_value("02")
         form.get_by_role("button", name="Mehrere").tap()
         expect(form.locator(".box-range")).to_have_text("DK02, DK04")
-        form.locator("summary").tap()
+        form.locator(".box-names summary").tap()
         form.get_by_label("DK02").fill("USB")
         form.get_by_label("DK04").fill("Video")
         save.tap()
@@ -426,7 +428,7 @@ class BatchBoxes(LabelBrowser):
         amount = form.get_by_role("spinbutton", name="Anzahl Kisten")
         amount.fill("10")
         expect(form.locator(".box-range")).to_have_text("DK02 – DK11")
-        form.locator("summary").tap()
+        form.locator(".box-names summary").tap()
         form.get_by_label("DK02").fill("USB")
         form.get_by_label("DK02").press("Enter")
         expect(form.get_by_label("DK03")).to_be_focused()
@@ -436,7 +438,7 @@ class BatchBoxes(LabelBrowser):
         form.get_by_role("button", name="Eine Kiste mehr").tap()
         expect(form.get_by_label("DK11")).to_have_value("Werkzeug")
         self.assertTrue(form.evaluate("el => el.scrollWidth <= el.clientWidth"))
-        form.locator("summary").tap()
+        form.locator(".box-names summary").tap()
         with page.expect_response("**/api/boxes/batch") as response:
             form.get_by_role("button", name="10 Kisten anlegen").tap()
         ids = response.value.json()["ids"]

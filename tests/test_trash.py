@@ -46,22 +46,42 @@ class TrashTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as conn:
             return conn.execute("SELECT id FROM trash ORDER BY id").fetchall()
 
-    def test_upgrade_from_previous_test_build_keeps_item_and_photo(self):
+    def test_upgrade_from_schema_4_and_5_keeps_item_photo_and_archived_box(self):
         added = self.api("POST", "items", {**ITEM, **CABLE, "img": jpeg()})
         item = item_in(added["inventory"], "K01", added["id"])
         photo = self.client.get(item["img"]).content
-        # The previous 0.5.0 build used schema 4, without the trash table.
-        path = self.path.with_name("previous.sqlite")
-        with closing(sqlite3.connect(self.path)) as source, closing(sqlite3.connect(path)) as old:
-            source.backup(old)
-            old.executescript("DROP TABLE trash; PRAGMA user_version=4;")
-        with TestClient(create_app(path), client=SUPERVISOR) as upgraded:
-            self.assertEqual(upgraded.get("/api/inventory").json(), added["inventory"])
-            self.assertEqual(upgraded.get(item["img"]).content, photo)
-            self.assertEqual(upgraded.get("/api/trash").json()["entries"], [])
+        deleted = self.api("DELETE", "boxes/K02", record=find(added["inventory"]["boxes"], "K02"))
+        for version in (4, 5):
+            path = self.path.with_name(f"v{version}.sqlite")
+            with closing(sqlite3.connect(self.path)) as source, closing(sqlite3.connect(path)) as old:
+                source.backup(old)
+                old.executescript("""
+                    DROP INDEX box_slots;
+                    ALTER TABLE boxes DROP COLUMN position;
+                    ALTER TABLE boxes DROP COLUMN stack;
+                    ALTER TABLE boxes DROP COLUMN stack_key;
+                    ALTER TABLE items DROP COLUMN missing;
+                    ALTER TABLE places DROP COLUMN color;
+                    ALTER TABLE trash DROP COLUMN missing;
+                    ALTER TABLE trash DROP COLUMN stack;
+                    ALTER TABLE trash DROP COLUMN position;
+                    ALTER TABLE trash DROP COLUMN color;
+                    PRAGMA user_version=5;
+                """)
+                if version == 4:
+                    old.executescript("DROP TABLE trash; PRAGMA user_version=4;")
+            with TestClient(create_app(path), client=SUPERVISOR) as upgraded:
+                self.assertEqual(upgraded.get("/api/inventory").json(), deleted["inventory"])
+                self.assertEqual(upgraded.get(item["img"]).content, photo)
+                self.assertEqual(upgraded.get("/api/trash").json()["entries"],
+                                 self.entries() if version == 5 else [])
+                if version == 5:
+                    saved = upgraded.post(f"/api/trash/{deleted['trash_id']}/restore", json={}).json()
+                    box = find(saved["inventory"]["boxes"], "K02")
+                    self.assertEqual((box["stack"], box["position"]), ("", None))
 
     def test_restore_item_after_restart_preserves_all_fields_and_both_images(self):
-        added = self.api("POST", "items", {**ITEM, **CABLE, "img": jpeg((480, 320))})
+        added = self.api("POST", "items", {**ITEM, **CABLE, "missing": True, "img": jpeg((480, 320))})
         key = added["id"]
         original = item_in(added["inventory"], "K01", key)
         photos = {field: self.client.get(original[field]).content for field in ("img", "thumb")}
@@ -90,8 +110,9 @@ class TrashTests(unittest.TestCase):
         self.assertEqual(self.entries(), [])
 
     def test_restore_parent_then_child_preserves_label_and_box_photo(self):
-        place = self.api("POST", "places", {"name": "Dominik Keller"})
-        added = self.api("POST", "boxes", {"name": "Audio", "loc": place["id"], "img": jpeg()})
+        place = self.api("POST", "places", {"name": "Dominik Keller", "color": "blue"})
+        added = self.api("POST", "boxes", {"name": "Audio", "loc": place["id"], "img": jpeg(),
+                                           "stack": "Fenster", "position": 3})
         box = find(added["inventory"]["boxes"], added["id"])
         photo = self.client.get(box["img"]).content
         loc = find(added["inventory"]["places"], box["loc"])
@@ -105,12 +126,25 @@ class TrashTests(unittest.TestCase):
         self.api("POST", f"trash/{child['id']}/restore", {}, status=409)
         saved = self.api("POST", f"trash/{parent['id']}/restore", {})
         self.assertGreater(find(saved["inventory"]["places"], loc["id"])["rev"], loc["rev"])
+        self.assertEqual(find(saved["inventory"]["places"], loc["id"])["color"], "blue")
         saved = self.api("POST", f"trash/{child['id']}/restore", {})
         current = find(saved["inventory"]["boxes"], box["id"])
         self.assertEqual((current["code"], current["loc"]), ("DK01", loc["id"]))
+        self.assertEqual((current["stack"], current["position"]), ("Fenster", 3))
         self.assertGreater(current["rev"], box["rev"])
         self.assertEqual(self.client.get(current["img"]).content, photo)
         self.assertEqual(self.entries(), [])
+
+    def test_restore_when_stack_position_is_occupied_leaves_restored_box_unassigned(self):
+        data = {"name": "Audio", "loc": 1, "stack": "Fenster", "position": 3}
+        added = self.api("POST", "boxes", data)
+        key = added["id"]
+        deleted = self.api("DELETE", "boxes/" + key, record=find(added["inventory"]["boxes"], key))
+        other = self.api("POST", "boxes", {**data, "stack": "fenster"})
+        restored = self.api("POST", f"trash/{deleted['trash_id']}/restore", {})
+        boxes = restored["inventory"]["boxes"]
+        self.assertEqual(find(boxes, other["id"])["position"], 3)
+        self.assertEqual((find(boxes, key)["stack"], find(boxes, key)["position"]), ("", None))
 
     def test_restore_keeps_qr_id_and_fills_next_gap_if_number_was_reused(self):
         boxes = self.api("GET", "inventory")["boxes"]

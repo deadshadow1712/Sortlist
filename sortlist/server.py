@@ -11,7 +11,7 @@ import unicodedata
 from contextlib import asynccontextmanager, suppress
 from itertools import islice
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -28,7 +28,7 @@ SUPERVISOR = "172.30.32.2"
 MAX_BODY = 1024 * 1024
 MAX_ID = 2**53 - 1
 JPEG_PREFIX = "data:image/jpeg;base64,"
-ITEM_DETAILS = ("favorite", "category", "connector_a", "connector_b", "length_cm")
+ITEM_DETAILS = ("favorite", "missing", "category", "connector_a", "connector_b", "length_cm")
 
 
 class Form(BaseModel):
@@ -37,6 +37,7 @@ class Form(BaseModel):
 
 class Place(Form):
     name: str = Field(min_length=1, max_length=45)
+    color: Literal["", "blue", "teal", "green", "yellow", "orange", "red", "purple", "pink"] = ""
 
 
 class PhotoForm(Form):
@@ -50,6 +51,8 @@ LabelCode = Annotated[str, Field(pattern=r"^[A-Z]+(?:0[1-9]|[1-9][0-9]{1,4})$", 
 class Box(PhotoForm):
     name: BoxName
     loc: int = Field(ge=1, le=MAX_ID)
+    stack: str = Field(default="", max_length=45)
+    position: Annotated[int, Field(ge=1, le=999)] | None = None
 
 
 class NewBox(Box):
@@ -72,6 +75,7 @@ class Item(PhotoForm):
     n: Quantity
     note: str = Field(default="", max_length=200)
     favorite: bool = False
+    missing: bool = False
     category: str = Field(default="", max_length=45)
     connector_a: str = Field(default="", max_length=40)
     connector_b: str = Field(default="", max_length=40)
@@ -80,6 +84,17 @@ class Item(PhotoForm):
 
 class NewItem(Item):
     n: Quantity = 1
+
+
+class MoveEntry(Form):
+    id: int = Field(ge=1, le=MAX_ID)
+    rev: int = Field(ge=1, le=MAX_ID)
+
+
+class MoveItems(Form):
+    source: str
+    target: str
+    items: list[MoveEntry] = Field(min_length=1, max_length=1000)
 
 
 class Favorite(Form):
@@ -165,7 +180,16 @@ def place_key(conn, name, exclude_id=None):
     return key
 
 
-def insert_boxes(conn, loc, names, *, requested=None, next_code=None, preview=None, photo=None):
+def checked_slot(conn, box, exclude=0):
+    if bool(box.stack) != (box.position is not None):
+        raise HTTPException(422, "Gib den Stapel und die Position zusammen an.")
+    slot = db.stack_slot(conn, box.loc, box.stack, box.position, exclude)
+    if slot is None:
+        raise HTTPException(409, "Diese Position im Stapel ist bereits belegt. Wähle eine andere.")
+    return slot
+
+
+def insert_boxes(conn, loc, names, *, requested=None, next_code=None, preview=None, photo=None, slot=db.NO_STACK):
     ensure_record(conn, "places", loc)
     last = conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0]
     if last + len(names) > 99999:
@@ -184,8 +208,8 @@ def insert_boxes(conn, loc, names, *, requested=None, next_code=None, preview=No
             raise HTTPException(409, "Die freien Kistennummern haben sich geändert. Bitte lade den Bestand neu.")
     ids = []
     for name, code in zip(names, codes, strict=True):
-        cursor = conn.execute("INSERT INTO boxes(name,place_id,photo,code) VALUES (?,?,?,?)",
-                              (name, loc, photo, code))
+        cursor = conn.execute("INSERT INTO boxes(name,place_id,photo,code,stack,stack_key,position) "
+                              "VALUES (?,?,?,?,?,?,?)", (name, loc, photo, code, *slot))
         ids.append(db.box_code(cursor.lastrowid))
     return ids
 
@@ -224,7 +248,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="Sortlist", version="0.5.3.1", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.6.0", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
 
     def reject_request(request: Request) -> Response | None:
@@ -303,7 +327,8 @@ def create_app(db_path: Path, *, ingress: bool = True):
     def add_place(place: Place):
         with db.transaction(db_path, write=True) as conn:
             key = place_key(conn, place.name)
-            cursor = conn.execute("INSERT INTO places(name,name_key) VALUES (?,?)", (place.name, key))
+            cursor = conn.execute("INSERT INTO places(name,name_key,color) VALUES (?,?,?)",
+                                  (place.name, key, place.color))
             db.assign_prefix(conn, cursor.lastrowid, place.name)
             return db.result(conn, cursor.lastrowid)
 
@@ -312,14 +337,17 @@ def create_app(db_path: Path, *, ingress: bool = True):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "places", place_id, revision)
             key = place_key(conn, place.name, place_id)
-            old_name, prefix = conn.execute("SELECT name,prefix FROM places WHERE id=?", (place_id,)).fetchone()
+            old_name, prefix, color = conn.execute("SELECT name,prefix,color FROM places WHERE id=?",
+                                                   (place_id,)).fetchone()
             if db.initials(place.name) != db.initials(old_name):
                 new_prefix = db.assign_prefix(conn, place_id, place.name)
                 if new_prefix != prefix:
                     db.renumber(conn, place_id)
                     conn.execute("UPDATE boxes SET rev=rev+1 WHERE place_id=?", (place_id,))
-            conn.execute("UPDATE places SET name=?, name_key=?, rev=rev+1 WHERE id=?",
-                         (place.name, key, place_id))
+            if "color" in place.model_fields_set:
+                color = place.color
+            conn.execute("UPDATE places SET name=?, name_key=?, color=?, rev=rev+1 WHERE id=?",
+                         (place.name, key, color, place_id))
             return db.result(conn, place_id)
 
     @app.delete("/api/places/{place_id}")
@@ -336,7 +364,8 @@ def create_app(db_path: Path, *, ingress: bool = True):
     def add_box(box: NewBox):
         photo, _ = photo_bytes(box.img)
         with db.transaction(db_path, write=True) as conn:
-            box_id, = insert_boxes(conn, box.loc, [box.name], requested=box.code, photo=photo)
+            box_id, = insert_boxes(conn, box.loc, [box.name], requested=box.code, photo=photo,
+                                   slot=checked_slot(conn, box))
             return db.result(conn, box_id)
 
     @app.post("/api/boxes/batch")
@@ -352,11 +381,15 @@ def create_app(db_path: Path, *, ingress: bool = True):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "boxes", key, revision)
             ensure_record(conn, "places", box.loc)
-            old_place = conn.execute("SELECT place_id FROM boxes WHERE id=?", (key,)).fetchone()[0]
+            old_place, *slot = conn.execute("SELECT place_id,stack,stack_key,position FROM boxes WHERE id=?",
+                                            (key,)).fetchone()
             if old_place != box.loc:
                 conn.execute("UPDATE boxes SET code=? WHERE id=?", (db.allocate_code(conn, box.loc), key))
-            conn.execute("UPDATE boxes SET name=?, place_id=?, rev=rev+1 WHERE id=?",
-                         (box.name, box.loc, key))
+            # A stack belongs to its place. Only keep omitted slots at the same place.
+            if old_place != box.loc or {"stack", "position"} & box.model_fields_set:
+                slot = checked_slot(conn, box, key)
+            conn.execute("UPDATE boxes SET name=?, place_id=?, stack=?, stack_key=?, position=?, rev=rev+1 "
+                         "WHERE id=?", (box.name, box.loc, *slot, key))
             if box.img is not None:
                 conn.execute("UPDATE boxes SET photo=? WHERE id=?", (photo, key))
             return db.result(conn, code)
@@ -377,14 +410,31 @@ def create_app(db_path: Path, *, ingress: bool = True):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "boxes", key)
             cursor = conn.execute(
-                "INSERT INTO items(box_id, name, quantity, note, favorite, category, "
-                "connector_a, connector_b, length_cm) VALUES (?,?,?,?,?,?,?,?,?)",
-                (key, item.name, item.n, item.note, item.favorite, item.category,
+                "INSERT INTO items(box_id, name, quantity, note, favorite, missing, category, "
+                "connector_a, connector_b, length_cm) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (key, item.name, item.n, item.note, item.favorite, item.missing, item.category,
                  item.connector_a, item.connector_b, item.length_cm),
             )
             if photo is not None:
                 save_item_photo(conn, cursor.lastrowid, photo, thumb)
             return db.result(conn, cursor.lastrowid)
+
+    @app.post("/api/items/move")
+    def move_items(move: MoveItems):
+        source, target = number(move.source), number(move.target)
+        if source == target:
+            raise HTTPException(422, "Wähle eine andere Zielkiste.")
+        if len({item.id for item in move.items}) != len(move.items):
+            raise HTTPException(422, "Ein Gegenstand wurde mehrfach ausgewählt.")
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "boxes", source)
+            ensure_record(conn, "boxes", target)
+            # A stale or moved entry aborts the whole transaction, including earlier rows.
+            moved = conn.executemany("UPDATE items SET box_id=?, rev=rev+1 WHERE id=? AND box_id=? AND rev=?",
+                                     ((target, item.id, source, item.rev) for item in move.items))
+            if moved.rowcount != len(move.items):
+                raise HTTPException(412, "Die Auswahl hat sich geändert. Es wurde nichts umgepackt.")
+            return db.result(conn, move.target)
 
     @app.put("/api/items/{item_id}")
     def edit_item(item_id: int, item: Item, revision: Revision):

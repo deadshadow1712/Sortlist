@@ -13,7 +13,7 @@ Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formu
 ## Erste Schritte
 
 1. Öffne eine der zehn leeren Kisten im Keller oder wähle **Neue Kiste** und einen Lagerort. Sortlist schlägt die kleinste freie Nummer vor. Du kannst die Zahl neben dem Kürzel ändern. Den Namen kannst du auch später unter **Bearbeiten** eintragen oder wieder löschen. Der QR-Code bleibt gültig.
-2. Tippe unten rechts auf das blaue **+**, um einen Gegenstand hinzuzufügen. Die Stückzahl ist auf **1** voreingestellt. Ändere sie oder leere das Feld, wenn du keine Menge erfassen möchtest. Mit **+** und **−** in der Zeile eines Gegenstands passt du seine Stückzahl an.
+2. Tippe unten rechts auf das blaue **+**, um einen Gegenstand hinzuzufügen. Die Stückzahl ist auf **1** voreingestellt. Ändere sie oder leere das Feld, wenn du keine Menge erfassen möchtest. Mit **+** und **−** unter dem Bild eines Gegenstands passt du seine Stückzahl an.
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.
 
@@ -26,7 +26,25 @@ Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formu
 
 Hat ein anderes Gerät die freien Nummern in der Vorschau verändert, legt Sortlist keine der Kisten an. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
 
+## Stapel und Farben
+
+Öffne **Orte → Stapelansicht**. Tippe auf den Stift neben einer Kiste und trage zum Beispiel „Regal links“ ein. Position **1** ist ganz unten. Für die nächste Kiste im selben Stapel schlägt Sortlist die Position über der obersten Kiste vor, wenn du den Stapelnamen bestätigst und die Position noch leer ist. Jede Position ist pro Stapel und Lagerort nur einmal verfügbar. Tippe in der Stapelansicht auf eine Kiste, um sie zu öffnen.
+
+Beim Anlegen oder Bearbeiten einer einzelnen Kiste findest du die gleichen Felder unter **Stapel**. Ohne Zuordnung erscheint sie unter **Ohne Stapel**. Bei einem Wechsel des Lagerorts kannst du einen neuen Stapel wählen. Beim Wiederherstellen aus dem Papierkorb erhält die Kiste ihren Platz zurück, wenn er am ursprünglichen Lagerort noch frei ist.
+
+Über **Orte → Stift** wählst du eine Farbe. Die Kisten des Lagerorts erhalten einen Punkt neben der Nummer und die Etiketten eine Farbmarkierung. QR-Code und Schrift bleiben schwarz. Wähle den durchgestrichenen Kreis, um die Farbe zu entfernen.
+
+## Gegenstände umpacken
+
+Öffne die bisherige Kiste und tippe neben **Inhalt** auf **Umpacken**. Wähle die Zielkiste und die gewünschten Einträge. Bestätige die Auswahl. Die Zielkiste öffnet sich mit den verschobenen Gegenständen. Jeder Eintrag behält seine gesamte Stückzahl, sein Foto und seine übrigen Angaben. Gleichnamige Einträge bleiben getrennt.
+
+Die Funktion erscheint bei gefüllten Kisten, sobald es eine zweite Kiste gibt. Hat jemand einen ausgewählten Gegenstand inzwischen geändert, bleibt der gesamte Vorgang aus. Lade den Bestand neu und wähle die Einträge erneut aus.
+
 ## Gegenstände finden
+
+In einer Kiste siehst du zwei Gegenstände pro Reihe. Tippe auf die Bezeichnung am unteren Bildrand, um die Details zu öffnen. Fehlt ein Foto, kannst du über das Bildsymbol eines ergänzen.
+
+**Vermisst** – Öffne den Gegenstand, setze **Als vermisst markieren** und speichere. Unter **Inhalte → Filter → Nur vermisste Gegenstände** findest du alle so markierten Einträge. Entferne den Haken, sobald der Gegenstand wieder da ist. Die Stückzahl bleibt dabei gleich.
 
 Unter **Inhalte** (am Computer **Gegenstände**) siehst du alle Einträge. Tippe auf den Stern in der Liste oder in einer Kiste. Favoriten stehen in beiden Ansichten oben. Der Stern über der Liste blendet die übrigen Gegenstände aus. Diese Favoriten gelten für alle Geräte mit demselben Inventar.
 
@@ -115,6 +133,6 @@ Bei unterbrochener Verbindung kann eine Bestätigung fehlen, obwohl die Änderun
 
 Die App speichert Orte, Kisten, Gegenstände und Fotos in `/data/sortlist/inventory.sqlite3`. Sichere die App samt Daten über Home Assistant. Die separate Browser-Vorschau behält ihren eigenen Stand. Sortlist übernimmt daraus keine Beispieldaten oder lokalen Änderungen.
 
-Beim ersten Start mit 0.5.0 erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
+Beim ersten Start mit 0.6.0 erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
 
 Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport.
