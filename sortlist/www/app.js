@@ -319,11 +319,15 @@ function codeSvg(b){
  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))path+=`M${x} ${y}h1v1h-1z`;
  return `<svg role="img" aria-label="QR-Code für ${b.code}" viewBox="-4 -4 ${n+8} ${n+8}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${n+8}" height="${n+8}" fill="white"/><path d="${path}"/></svg>`;
 }
-function modal(title,inner,goBack=null){
+function modal(title,inner,goBack=null,headerAction=''){
  trash.stop();
  if(stopCam)stopCam();
  back=goBack;
- D.innerHTML=`<div class="sheethead">${back?`<button class="icon" aria-label="Zurück" data-action="back">${I('chevron-left',23)}</button>`:''}<h2>${E(title)}</h2><button class="icon" aria-label="Schließen" data-action="close">${I('x',22)}</button></div><div class="sheetbody">${inner}<p id="error" role="alert"></p></div>`;
+ D.innerHTML=`<div class="sheethead">
+ ${back?`<button class="icon" aria-label="Zurück" data-action="back">${I('chevron-left',23)}</button>`:''}
+ <h2>${E(title)}</h2>${headerAction}
+ <button class="icon" aria-label="Schließen" data-action="close">${I('x',22)}</button></div>
+ <div class="sheetbody">${inner}<p id="error" role="alert"></p></div>`;
  D.setAttribute('aria-label',title);
  if(!D.open)D.showModal();document.body.classList.add('locked');D.scrollTop=0;
  placeUndo();
@@ -370,13 +374,15 @@ function fail(m){if($('#error')?.textContent===m)return;if($('#error')){$('#erro
 function detail(k,preserve=false){
  const b=box(k);if(!b)return;
  const scroll=preserve?D.scrollTop:0;
+ const addItem=`<button type="button" class="primary quick-add" data-action="newitem" data-id="${k}"
+   aria-label="Gegenstand hinzufügen" title="Gegenstand hinzufügen">${I('plus',24)}</button>`;
  active=k;
  modal('Kiste '+b.code,`
  <div class="hero">${visual(b,'medium')}<div><h3>${E(title(b))}</h3><div class="sub">${I('map-pin',16)}${E(loc(b))}</div></div></div>
  <div class="pair"><button data-action="editbox" data-id="${k}" class="outline">${I('pencil',17)}Bearbeiten</button><button data-action="qr" data-id="${k}" class="outline">${I('qr-code',18)}QR-Code</button></div>
  <div class="sect"><h3>Inhalt <span>${b.items.length}</span></h3></div>
  <div class="inside">${[...b.items].sort(byFavorite).map(a=>row(b,a)).join('')||'<p class="hint">In dieser Kiste ist noch nichts erfasst.</p>'}</div>
- <button data-action="newitem" data-id="${k}" class="primary wide">${I('plus')}Gegenstand hinzufügen</button>`);
+ <button data-action="newitem" data-id="${k}" class="primary wide">${I('plus')}Gegenstand hinzufügen</button>`,null,addItem);
  D.scrollTop=scroll;
 }
 function showCode(k){

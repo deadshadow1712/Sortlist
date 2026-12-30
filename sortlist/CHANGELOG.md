@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.5.2
+
+- Mit dem **+** oben in der geöffneten Kiste kannst du direkt einen Gegenstand hinzufügen. Der Knopf bleibt beim Scrollen sichtbar. Unten steht weiterhin **Gegenstand hinzufügen**.
+
 ## 0.5.1
 
 - **Neue Kiste** schlägt die kleinste freie Nummer am Lagerort vor. Du kannst die Zahl neben dem Kürzel ändern. Bereits vergebene Nummern sind gesperrt.

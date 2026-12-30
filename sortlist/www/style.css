@@ -122,6 +122,7 @@ body.locked{overflow:hidden}
 #sheet::backdrop{background:#121c335c;backdrop-filter:blur(4px)}
 .sheethead{position:sticky;top:0;z-index:2;gap:8px;padding:17px 19px 15px 24px;border-bottom:1px solid var(--line);background:#fff}
 .sheethead h2{flex:1}
+.sheethead .quick-add{flex:none;width:44px;padding:0;margin-right:6px;border-radius:50%}
 .sheethead button:first-child{margin-left:-10px}
 .sheethead button:last-child{background:var(--soft);width:34px;height:34px}
 .sheetbody{padding:21px 24px 24px}
