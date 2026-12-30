@@ -6,7 +6,9 @@ Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Numm
 
 Sortlist schlägt die kleinste freie Kistennummer am Lagerort vor. Du kannst die Zahl ändern. Legst du [mehrere Kisten auf einmal](sortlist/DOCS.md#mehrere-kisten-anlegen) an, füllt Sortlist die Lücken automatisch. Anschließend kannst du die passenden Etiketten vorbereiten.
 
-Mit dem blauen **+** unten rechts in der geöffneten Kiste kannst du jederzeit einen Gegenstand hinzufügen. Der Knopf bleibt beim Scrollen sichtbar und die Mengenregler bleiben frei.
+In der geöffneten Kiste stehen zwei Gegenstände nebeneinander. Tippe auf das Foto zum Vergrößern oder auf den Namen zum Bearbeiten. Die Mengenregler sitzen unter jedem Bild. Das blaue **+** unten rechts bleibt beim Scrollen frei.
+
+Mit **Umpacken** verschiebst du mehrere Einträge gemeinsam. Du kannst Gegenstände als vermisst markieren und [Kisten nach Stapel und Position sortieren](sortlist/DOCS.md#stapel-und-farben). Jeder Lagerort kann eine eigene Farbe für die Kistennummern und Etiketten bekommen.
 
 Scanne [neue QR-Etiketten](sortlist/DOCS.md#kiste-mit-dem-handy-öffnen) mit der Handykamera und tippe auf den App-Link. Die Home-Assistant-App öffnet die Kiste. Ältere Etiketten funktionieren weiterhin mit **Scannen** in Sortlist.
 
@@ -24,7 +26,7 @@ Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfl
 
 [Sortlist als Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist). Installiere **Sortlist** im App-Store, starte die App und wähle **Weboberfläche öffnen**. Der Zugriff läuft über Ingress.
 
-**Update von einer Version vor 0.5.0** – Sichere die App samt Daten vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank automatisch. Für eine Rückkehr zur vorherigen Version brauchst du das vorherige Backup.
+**Update von einer Version vor 0.6.0** – Sichere die App samt Daten vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank automatisch. Für eine Rückkehr zur vorherigen Version brauchst du das vorherige Backup.
 
 ## Lokal ausprobieren
 
@@ -59,6 +61,7 @@ python -m playwright install chromium
 python -m unittest discover -s tests -p item_photos.py -v
 python -m unittest discover -s tests -p item_search.py -v
 python -m unittest discover -s tests -p duplicates.py -v
+python -m unittest discover -s tests -p organization_ui.py -v
 python -m unittest discover -s tests -p trash_ui.py -v
 python -m unittest discover -s tests -p label_printing.py -v
 python -m unittest discover -s tests -p box_links.py -v

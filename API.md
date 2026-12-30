@@ -1,4 +1,4 @@
-# Sortlist-API · 0.5.3.1
+# Sortlist-API · 0.6.0
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
@@ -42,13 +42,24 @@ Sortlist vergibt in aufsteigender Reihenfolge die niedrigsten freien Nummern. Se
 
 Der Server speichert alle Kisten gemeinsam und erhöht die Bestandsversion einmal. `ids` enthält die festen Kisten-IDs in der Reihenfolge von `names`. Hat sich die nächste Nummer seit der Vorschau geändert oder reichen die freien IDs nicht aus, liefert die API HTTP 409. Es wird keine Kiste angelegt. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
 
+## Lagerortfarbe und Stapel
+
+Bei einem Lagerort ist `color` optional. Erlaubt sind `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `purple`, `pink` und `""` für keine Farbe. Bei einem Update ohne dieses Feld bleibt die bisherige Farbe erhalten.
+
+Sende bei einzelnen Kisten `stack` (maximal 45 Zeichen) und `position` (ganze Zahl von 1 bis 999) zusammen, etwa `{"loc":1,"name":"Kabel","stack":"Regal links","position":2}`. Position 1 ist unten. Innerhalb eines Lagerorts und Stapels muss die Position frei sein, sonst folgt HTTP 409. Bei einem Update ohne beide Felder bleibt die Zuordnung am selben Ort erhalten. Beim Ortswechsel entfällt sie. Mit `"stack":"","position":null` löst du die Zuordnung.
+
+## Umpacken
+
+`POST ./api/items/move` verschiebt 1 bis 1000 ganze Einträge in einer Transaktion. Verwende die festen Kisten-IDs und die aktuelle `rev` jedes Gegenstands, beispielsweise `{"source":"K01","target":"K02","items":[{"id":7,"rev":2},{"id":9,"rev":1}]}`. Der Server gibt die ID der Zielkiste und den neuen Bestand zurück. Die Revision jedes verschobenen Eintrags steigt um eins. Bei identischer Quelle und Zielkiste oder doppelter Auswahl folgt HTTP 422, bei fehlender Kiste HTTP 404. Ist ein Eintrag veraltet, gelöscht oder nicht in der Quellkiste, folgt HTTP 412. In allen Fehlerfällen bleibt die gesamte Auswahl unverändert.
+
 ## Favoriten, Kategorien und Kabel
 
-Jeder Gegenstand enthält die folgenden fünf Felder. Beim Anlegen sind sie optional. Lässt du ein Feld beim Bearbeiten mit `PUT ./api/items/{id}` weg, bleibt sein Wert erhalten. Sende den Standardwert, um das Feld zurückzusetzen.
+Jeder Gegenstand enthält die folgenden Felder. Beim Anlegen sind sie optional. Lässt du ein Feld beim Bearbeiten mit `PUT ./api/items/{id}` weg, bleibt sein Wert erhalten. Sende den Standardwert, um das Feld zurückzusetzen.
 
 | Feld | Inhalt | Standardwert |
 | --- | --- | --- |
 | `favorite` | Gemeinsamer Favorit für alle Geräte, `true` oder `false` | `false` |
+| `missing` | Als vermisst markiert, unabhängig von der Stückzahl | `false` |
 | `category` | Kategorie mit maximal 45 Zeichen | `""` |
 | `connector_a`, `connector_b` | Anschlüsse mit je maximal 40 Zeichen, z. B. `"USB-C"` und `"HDMI"` | jeweils `""` |
 | `length_cm` | Länge in ganzen Zentimetern von 1 bis 999999, z. B. `200` für 2 m | `null` |

@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.6.0
+
+- In jeder Kiste stehen zwei Gegenstände pro Reihe. Die Bezeichnung steht am unteren Bildrand, die Mengenregler darunter. Tippe auf das Foto zum Vergrößern und auf den Namen zum Bearbeiten.
+- Über **Umpacken** kannst du mehrere Einträge mitsamt Stückzahlen und Fotos in eine andere Kiste verschieben.
+- Markiere fehlende Gegenstände als **vermisst** und filtere unter **Inhalte** danach.
+- Unter **Orte → Stapelansicht** siehst du die Reihenfolge der Kisten. Position 1 ist unten.
+- Wähle am Lagerort eine Farbe für die Kistennummern und die gedruckten Etiketten.
+- Sichere die App vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank. Die bisherigen QR-Codes bleiben gültig.
+
 ## 0.5.3.1
 
 - Bei neuen Gegenständen ist die Stückzahl **1** voreingestellt. Du kannst sie ändern oder das Feld für **Ohne Menge** leeren. Bestehende Einträge bleiben unverändert.
