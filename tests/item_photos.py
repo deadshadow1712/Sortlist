@@ -84,7 +84,7 @@ class ItemPhotos(unittest.TestCase):
 
         phone.goto(url)
         phone.locator('[data-action="box"][data-id="K01"]').tap()
-        phone.locator('#sheet .sheethead [data-action="newitem"]').tap()
+        phone.locator('#sheet .box-footer [data-action="newitem"]').tap()
         form = phone.locator("#itemform")
         form.locator('[name="name"]').fill("USB-C-Kabel")
         form.locator('[name="qty"]').fill("5")

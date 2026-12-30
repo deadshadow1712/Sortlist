@@ -45,22 +45,38 @@ class Duplicates(unittest.TestCase):
 
     def open_form(self, items, *, mobile=False):
         page = self.open_box("K01", items, mobile=mobile)
-        page.locator('#sheet .sheetbody [data-action="newitem"]').click()
+        page.locator('#sheet [data-action="newitem"]').click()
         self.form = page.locator("#itemform")
         self.name = self.form.locator('[name="name"]')
         self.matches = self.form.locator(".duplicate")
         return page
 
-    def test_mobile_add_from_header_of_long_box(self):
+    def test_mobile_add_from_footer_of_long_box(self):
         items = [{"box": "K02", "name": f"Kabel {i}", "n": 1} for i in range(25)]
         page = self.open_box("K02", items, mobile=True)
         sheet = page.locator("#sheet")
-        add = sheet.locator('.sheethead [data-action="newitem"]')
+        body = sheet.locator(".sheetbody")
+        footer = sheet.locator(".box-footer")
+        add = footer.locator('[data-action="newitem"]')
+        expect(sheet.locator('[data-action="newitem"]')).to_have_count(1)
         expect(add).to_be_in_viewport(ratio=1)
-        expect(sheet.locator('.sheetbody [data-action="newitem"]')).not_to_be_in_viewport()
-        sheet.evaluate("el => el.scrollTop = (el.scrollHeight - el.clientHeight) / 2")
-        self.assertGreater(sheet.evaluate("el => el.scrollTop"), 0)
-        expect(add).to_be_in_viewport(ratio=1)
+        plus = footer.locator(".quick-add")
+        position = plus.bounding_box()
+        self.assertGreater(position["x"], page.viewport_size["width"] / 2)
+        self.assertGreater(position["y"], page.viewport_size["height"] - 100)
+        for fraction in (0.5, 1):
+            body.evaluate("(el, f) => el.scrollTop = f * (el.scrollHeight - el.clientHeight)", fraction)
+            self.assertEqual(plus.bounding_box(), position)
+        scroll = body.evaluate("el => el.scrollTop")
+        self.assertGreater(scroll, 0)
+        step = body.locator(".step").last
+        expect(step).to_be_in_viewport(ratio=1)
+        self.assertLessEqual(step.evaluate("el => el.getBoundingClientRect().bottom"), footer.bounding_box()["y"])
+        for action, value in (("inc", "2"), ("dec", "1")):
+            step.locator(f'[data-action="{action}"]').tap()
+            expect(step.locator('[data-action="item"]')).to_have_text(value)
+            self.assertEqual(body.evaluate("el => el.scrollTop"), scroll)
+            self.assertEqual(plus.bounding_box(), position)
         add.tap()
         form = page.locator("#itemform")
         expect(form.locator('[name="target"]')).to_have_value("K02")
