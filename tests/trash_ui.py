@@ -55,6 +55,8 @@ class TrashUI(unittest.TestCase):
             undo = page.get_by_role("button", name="Rückgängig")
             expect(undo).to_be_in_viewport()
             expect(sheet.locator(".row")).to_have_count(0)
+            expect(sheet.locator('.box-footer [data-action="newitem"]')).to_be_in_viewport(ratio=1)
+            self.assertTrue(sheet.evaluate("el => el.scrollWidth <= el.clientWidth"))
             if leave:
                 sheet.locator('[data-action="close"]').tap()
                 expect(undo).to_be_in_viewport()

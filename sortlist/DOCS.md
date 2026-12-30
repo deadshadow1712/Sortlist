@@ -13,7 +13,7 @@ Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formu
 ## Erste Schritte
 
 1. Öffne eine der zehn leeren Kisten im Keller oder wähle **Neue Kiste** und einen Lagerort. Sortlist schlägt die kleinste freie Nummer vor. Du kannst die Zahl neben dem Kürzel ändern. Den Namen kannst du auch später unter **Bearbeiten** eintragen oder wieder löschen. Der QR-Code bleibt gültig.
-2. Tippe oben neben der Kistennummer auf **+** oder unten auf **Gegenstand hinzufügen**. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** in der Zeile eines Gegenstands passt du seine Stückzahl an.
+2. Tippe unten rechts auf das blaue **+**, um einen Gegenstand hinzuzufügen. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** in der Zeile eines Gegenstands passt du seine Stückzahl an.
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.
 

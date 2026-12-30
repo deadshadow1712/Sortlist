@@ -6,7 +6,7 @@ Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Numm
 
 Sortlist schlägt die kleinste freie Kistennummer am Lagerort vor. Du kannst die Zahl ändern. Legst du [mehrere Kisten auf einmal](sortlist/DOCS.md#mehrere-kisten-anlegen) an, füllt Sortlist die Lücken automatisch. Anschließend kannst du die passenden Etiketten vorbereiten.
 
-Mit **+** oben in der geöffneten Kiste kannst du jederzeit einen Gegenstand hinzufügen. Der Knopf bleibt beim Scrollen sichtbar.
+Mit dem blauen **+** unten rechts in der geöffneten Kiste kannst du jederzeit einen Gegenstand hinzufügen. Der Knopf bleibt beim Scrollen sichtbar und die Mengenregler bleiben frei.
 
 Scanne [neue QR-Etiketten](sortlist/DOCS.md#kiste-mit-dem-handy-öffnen) mit der Handykamera und tippe auf den App-Link. Die Home-Assistant-App öffnet die Kiste. Ältere Etiketten funktionieren weiterhin mit **Scannen** in Sortlist.
 
