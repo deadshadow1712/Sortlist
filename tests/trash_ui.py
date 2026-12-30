@@ -96,6 +96,18 @@ class TrashUI(unittest.TestCase):
         page.locator('[data-action="box"][data-id="K01"]').click()
         expect(page.locator("#sheet .row")).to_contain_text("HDMI <Adapter>")
 
+    def test_restore_shows_replacement_number_after_reuse(self):
+        page = self.open(mobile=True)
+        self.assertTrue(page.request.delete(self.url + "api/boxes/K01", headers={"If-Match": '"1"'}).ok)
+        self.assertTrue(page.request.post(self.url + "api/boxes", data={"loc": 1, "name": "Neu"}).ok)
+        page.goto(self.url)
+        page.locator('[data-action="trash"]').tap()
+        page.locator(".bin-entry [data-restore]").tap()
+        expect(page.locator(".bin-notice")).to_contain_text("K01 als K11 wiederhergestellt")
+        page.locator('#sheet [data-action="close"]').tap()
+        expect(page.locator('[data-action="box"][data-id="K01"]')).to_have_accessible_name("K11 Freie Kiste öffnen")
+        expect(page.locator('[data-action="box"][data-id="K11"]')).to_have_accessible_name("K01 Neu öffnen")
+
     def test_choose_another_box_and_confirm_permanent_deletion(self):
         page = self.open(mobile=True)
         self.add_item(page)

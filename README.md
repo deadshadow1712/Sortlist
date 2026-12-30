@@ -4,7 +4,7 @@ Kisten und Gegenstände finden, Stückzahlen ändern und QR-Etiketten drucken. D
 
 Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Nummerierung mit **DK01**. Beim Verschieben ändert sich die sichtbare Nummer, der QR-Code bleibt gültig.
 
-**Version 0.5.0** lässt dich [mehrere Kisten auf einmal anlegen](sortlist/DOCS.md#mehrere-kisten-anlegen) und direkt die passenden Etiketten vorbereiten. Jeder Name ist optional.
+**Version 0.5.1** schlägt die kleinste freie Kistennummer am Lagerort vor. Du kannst die Zahl ändern. Legst du [mehrere Kisten auf einmal](sortlist/DOCS.md#mehrere-kisten-anlegen) an, füllt Sortlist die Lücken automatisch. Anschließend kannst du die passenden Etiketten vorbereiten.
 
 Scanne [neue QR-Etiketten](sortlist/DOCS.md#kiste-mit-dem-handy-öffnen) mit der Handykamera und tippe auf den App-Link. Die Home-Assistant-App öffnet die Kiste. Ältere Etiketten funktionieren weiterhin mit **Scannen** in Sortlist.
 
@@ -22,7 +22,7 @@ Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfl
 
 [Sortlist als Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist). Installiere **Sortlist** im App-Store, starte die App und wähle **Weboberfläche öffnen**. Der Zugriff läuft über Ingress.
 
-**Update auf 0.5.0** – Sichere die App samt Daten vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank automatisch. Für eine Rückkehr zur vorherigen Version brauchst du das vorherige Backup.
+**Update von einer Version vor 0.5.0** – Sichere die App samt Daten vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank automatisch. Für eine Rückkehr zur vorherigen Version brauchst du das vorherige Backup.
 
 ## Lokal ausprobieren
 

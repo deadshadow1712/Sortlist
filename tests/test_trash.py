@@ -112,6 +112,17 @@ class TrashTests(unittest.TestCase):
         self.assertEqual(self.client.get(current["img"]).content, photo)
         self.assertEqual(self.entries(), [])
 
+    def test_restore_keeps_qr_id_and_fills_next_gap_if_number_was_reused(self):
+        boxes = self.api("GET", "inventory")["boxes"]
+        removed = self.api("DELETE", "boxes/K01", record=find(boxes, "K01"))
+        self.api("DELETE", "boxes/K03", record=find(boxes, "K03"))
+        new = self.api("POST", "boxes", {"name": "Ersatz", "loc": 1})
+        restored = self.api("POST", f"trash/{removed['trash_id']}/restore", {})
+        boxes = restored["inventory"]["boxes"]
+        self.assertEqual(restored["id"], "K01")
+        self.assertEqual(find(boxes, "K01")["code"], "K03")
+        self.assertEqual(find(boxes, new["id"])["code"], "K01")
+
     def test_missing_parent_and_name_conflict_keep_entries_recoverable(self):
         added = self.api("POST", "items", {**ITEM, "n": None})
         item = item_in(added["inventory"], "K01", added["id"])

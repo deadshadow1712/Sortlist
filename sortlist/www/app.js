@@ -357,9 +357,10 @@ function offerUndo(label,trashId){
    if(pending||!undo)return;
    if(Date.now()>=undo.until)return clearUndo();
    clearUndo();
-   write('POST','trash/'+trashId+'/restore',{},null,()=>{
+   write('POST','trash/'+trashId+'/restore',{},null,id=>{
+     const code=box(id)?.code;
      if(active&&box(active))detail(active,true);
-     else toast('Wiederhergestellt');
+     else toast(code&&code!==label?label+' als '+code+' wiederhergestellt':'Wiederhergestellt');
    });
  };
  placeUndo();
@@ -523,7 +524,7 @@ function photoEditor(form,original=-1){
      container.removeAttribute('aria-busy');
      inputs.forEach(el=>el.disabled=false);
      remove.disabled=false;
-     save.disabled=needsRead;
+     save.disabled=needsRead||!!form.querySelector('#box-number:invalid');
    }
  };
  update();
@@ -558,7 +559,21 @@ function batchFields(){
  </fieldset>`;
 }
 
-function setupBatch(form){
+// Collapse only consecutive runs. A range must never include occupied labels.
+function codeSummary(codes){
+ const suffix=code=>Number(code.replace(/^[A-Z]+/,''));
+ const runs=[];
+ let first=codes[0];
+ for(const [i,code] of codes.entries()){
+   const next=codes[i+1];
+   if(next&&suffix(next)===suffix(code)+1)continue;
+   runs.push(first===code?code:first+' – '+code);
+   first=next;
+ }
+ return runs.join(', ');
+}
+
+function setupCreation(form){
  const batch=form.querySelector('#box-batch');
  const amount=batch.querySelector('input');
  const [less,more]=batch.querySelectorAll('button');
@@ -567,8 +582,39 @@ function setupBatch(form){
  const save=form.querySelector('button[type=submit]');
  const modes=form.querySelectorAll('.box-mode button');
  const place=()=>db.places.find(p=>p.id===Number(form.elements.loc.value));
+ const number=form.querySelector('#box-number');
+ const preview=form.querySelector('.number-preview');
+ const used=new Set(db.boxes.map(b=>b.code));
+ const selectedCode=()=>place().prefix+String(Number(number.value)).padStart(2,'0');
+ let codes;
  const max=Math.min(100,99999-db.last);
  amount.max=max;
+ function checkNumber(){
+   const code=selectedCode();
+   const next=place().next_code;
+   let error='';
+   if(!/^\d{1,5}$/.test(number.value)||Number(number.value)<1)error='Gib eine Zahl von 1 bis 99999 ein.';
+   else if(used.has(code))error=code+' ist bereits vergeben. Frei ist '+next+'.';
+   number.setCustomValidity(error);
+   number.setAttribute('aria-invalid',String(!!error));
+   preview.classList.toggle('danger',!!error);
+   preview.textContent=error||(code===next?'Kleinste freie Nummer · '+next:code+' ist frei.');
+   save.disabled=!!error||needsRead||form.querySelector('.photoform').hasAttribute('aria-busy');
+ }
+ number.oninput=checkNumber;
+ number.onfocus=()=>number.select();
+ number.onblur=()=>{
+   if(number.validity.valid)number.value=String(Number(number.value)).padStart(2,'0');
+ };
+ function changePlace(){
+   const {prefix,next_code}=place();
+   form.querySelector('#box-prefix').textContent=prefix;
+   number.value=next_code.slice(prefix.length);
+   if(batch.disabled)checkNumber();
+   else update();
+ }
+ form.elements.loc.onchange=changePlace;
+ changePlace();
  // Enter advances to the next name instead of submitting a half-filled batch.
  rows.onkeydown=e=>{
    if(e.key!=='Enter'||e.isComposing)return;
@@ -592,9 +638,12 @@ function setupBatch(form){
      return;
    }
    const {prefix,next_code}=place();
-   const first=Number(next_code.slice(prefix.length));
-   const code=i=>prefix+String(first+i).padStart(2,'0');
-   range.textContent=next_code+' – '+code(n-1);
+   codes=[];
+   for(let i=Number(next_code.slice(prefix.length));codes.length<n;i++){
+     const code=prefix+String(i).padStart(2,'0');
+     if(!used.has(code))codes.push(code);
+   }
+   range.textContent=codeSummary(codes);
    // Keep drafts while the user changes the quantity or location.
    while(rows.children.length<n){
      const row=document.createElement('label');
@@ -603,7 +652,7 @@ function setupBatch(form){
    }
    Array.from(rows.children).forEach((row,i)=>{
      row.hidden=i>=n;
-     row.firstChild.textContent=code(i);
+     if(i<n)row.firstChild.textContent=codes[i];
    });
  }
  for(const button of modes)button.onclick=()=>{
@@ -615,12 +664,12 @@ function setupBatch(form){
    D.setAttribute('aria-label',heading);
    form.elements.name.closest('label').hidden=multiple;
    form.querySelector('.photoform').hidden=multiple;
-   form.querySelector('.number-preview').hidden=multiple;
+   number.disabled=number.closest('.box-number').hidden=preview.hidden=multiple;
    batch.hidden=batch.disabled=!multiple;
    if(multiple)update();
    else{
      save.lastChild.textContent='Kiste anlegen';
-     save.disabled=needsRead;
+     checkNumber();
    }
  };
  amount.oninput=update;
@@ -630,22 +679,22 @@ function setupBatch(form){
    amount.value=Math.max(2,Math.min(max,n+(step===less?-1:1)));
    update();
  };
- form.elements.loc.addEventListener('change',()=>{if(!batch.disabled)update()});
- return ()=>{
+ function createBatch(){
    const names=Array.from(rows.querySelectorAll('label:not([hidden]) input'),input=>input.value.trim());
    const {id:loc,next_code}=place();
-   const request=write('POST','boxes/batch',{loc,next_code,names},null,batchCreated);
+   const request=write('POST','boxes/batch',{loc,next_code,names,codes},null,batchCreated);
    if(request){
      form.inert=true;
      request.finally(()=>{form.inert=false});
    }
- };
+ }
+ return {selectedCode,createBatch};
 }
 
 function batchCreated(ids){
- const first=box(ids[0]),last=box(ids.at(-1));
+ const first=box(ids[0]);
  modal(count(ids.length)+' angelegt',`<div class="batch-created">
-   <strong>${E(first.code)} – ${E(last.code)}</strong>
+   <strong>${E(codeSummary(ids.map(id=>box(id).code)))}</strong>
    <p class="sub">${I('map-pin',16)}${E(loc(first))}</p>
    <button class="primary wide" id="batch-print">${I('printer',18)}Etiketten vorbereiten</button>
    <button class="outline wide" data-action="byplace" data-id="${first.loc}">Kisten am Lagerort anzeigen</button>
@@ -662,32 +711,36 @@ function boxForm(k){
  </div>`}
  ${field('name','Name (optional)',b.name,'Leer lassen für eine Schreiblinie','maxlength="55"')}
  <label>Lagerort${select('loc',byLoc(),b.loc)}</label>
- <div class="number-preview" role="status"></div>
+ ${orig?'':`<div class="box-number inline">
+   <label for="box-number">Kistennummer</label>
+   <div><span id="box-prefix"></span><input id="box-number" inputmode="numeric" autocomplete="off" aria-describedby="box-prefix code-hint" required></div>
+ </div>`}
+ <div id="code-hint" class="number-preview" role="status"></div>
  ${orig?'':batchFields()}
  ${photoField()}
  ${submit(orig?'Speichern':'Kiste anlegen')}
  ${orig&&!b.items.length?`<button type="button" class="link danger" data-action="delbox" data-id="${k}">Leere Kiste löschen</button>`:''}
  </form>`,orig?()=>detail(k):null);
  const form=$('#boxform');
- const preview=form.querySelector('.number-preview');
- const showNumber=()=>{
-   const place=db.places.find(p=>p.id===Number(form.elements.loc.value));
-   const moving=orig&&place.id!==b.loc;
-   preview.textContent=moving
-     ? b.code+' → '+place.next_code+' · Der QR-Code bleibt gültig.'
-     : 'Kistennummer · '+(orig?b.code:place.next_code);
- };
- form.elements.loc.onchange=showNumber;
- showNumber();
+ const creation=orig?null:setupCreation(form);
+ if(orig){
+   form.elements.loc.onchange=()=>{
+     const place=db.places.find(p=>p.id===Number(form.elements.loc.value));
+     form.querySelector('.number-preview').textContent=place.id!==b.loc
+       ? b.code+' → '+place.next_code+' · Der QR-Code bleibt gültig.'
+       : 'Kistennummer · '+b.code;
+   };
+   form.elements.loc.onchange();
+ }
  const photo=photoEditor(form,b.img);
- const createBatch=orig?null:setupBatch(form);
  form.onsubmit=e=>{
    e.preventDefault();
    if(form.querySelector('button[type=submit]').disabled)return;
-   if(createBatch&&!form.querySelector('#box-batch').disabled)return createBatch();
+   if(creation&&!form.querySelector('#box-batch').disabled)return creation.createBatch();
    const f=new FormData(form);
    const name=String(f.get('name')).trim();
    const data={name,loc:Number(f.get('loc')),...photo()};
+   if(creation)data.code=creation.selectedCode();
    write(orig?'PUT':'POST',orig?'boxes/'+k:'boxes',data,orig,savedId=>{
      if(!orig)selection.add(savedId);
      if(where&&where!==data.loc){where=0;render()}

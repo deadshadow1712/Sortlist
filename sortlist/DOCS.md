@@ -12,7 +12,7 @@ Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formu
 
 ## Erste Schritte
 
-1. Öffne eine der zehn leeren Kisten im Keller oder wähle **Neue Kiste** und einen Lagerort. Die Kistennummer wird automatisch vergeben. Den Namen kannst du auch später unter **Bearbeiten** eintragen oder wieder löschen. Der QR-Code bleibt gültig.
+1. Öffne eine der zehn leeren Kisten im Keller oder wähle **Neue Kiste** und einen Lagerort. Sortlist schlägt die kleinste freie Nummer vor. Du kannst die Zahl neben dem Kürzel ändern. Den Namen kannst du auch später unter **Bearbeiten** eintragen oder wieder löschen. Der QR-Code bleibt gültig.
 2. Tippe auf **Gegenstand hinzufügen**. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** passt du gezählte Bestände an.
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.
@@ -20,11 +20,11 @@ Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formu
 ## Mehrere Kisten anlegen
 
 1. Wähle **Neue Kiste → Mehrere** und den Lagerort.
-2. Gib die Anzahl ein oder nutze **−** und **+**. Du kannst 2 bis 100 Kisten auf einmal anlegen. Ist zum Beispiel DK02 die nächste Nummer, zeigt die Vorschau bei zehn Kisten **DK02 – DK11**.
+2. Gib die Anzahl ein oder nutze **−** und **+**. Du kannst 2 bis 100 Kisten auf einmal anlegen. Die Vorschau überspringt belegte Nummern. Sind nur DK01 und DK03 belegt, bekommen zwei neue Kisten **DK02** und **DK04**.
 3. Unter **Namen vergeben (optional)** kannst du einzelne Kisten benennen. Für jedes leere Namensfeld druckt Sortlist eine Schreiblinie. Namen und Fotos kannst du später ergänzen.
-4. Bestätige mit **10 Kisten anlegen**. Über **Etiketten vorbereiten** wählst du anschließend nur die gerade erstellten Kisten zum Drucken aus.
+4. Bestätige zum Beispiel mit **2 Kisten anlegen**. Über **Etiketten vorbereiten** wählst du anschließend nur die gerade erstellten Kisten zum Drucken aus.
 
-Hat ein anderes Gerät die nächste Nummer inzwischen vergeben, legt Sortlist keine der Kisten an. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
+Hat ein anderes Gerät die freien Nummern in der Vorschau verändert, legt Sortlist keine der Kisten an. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
 
 ## Gegenstände finden
 
@@ -45,7 +45,7 @@ Wenn du einen neuen Gegenstand anlegst, prüft Sortlist die vollständige Bezeic
 
 Nach dem Löschen kannst du den letzten Eintrag **zehn Sekunden** lang über **Rückgängig** zurückholen. Später öffnest du oben neben dem Zahnrad den **Papierkorb**. Er ist auf allen Geräten mit demselben Bestand verfügbar.
 
-- **Wiederherstellen** bringt den Gegenstand mit Stückzahl, Foto und allen Details in seine Kiste zurück. Du kannst auch leere Kisten und leere Lagerorte wiederherstellen. Der QR-Code einer wiederhergestellten Kiste bleibt gültig.
+- **Wiederherstellen** bringt den Gegenstand mit Stückzahl, Foto und allen Details in seine Kiste zurück. Du kannst auch leere Kisten und leere Lagerorte wiederherstellen. Der QR-Code einer wiederhergestellten Kiste bleibt gültig. Ist ihre bisherige Nummer schon wieder vergeben, erhält sie die kleinste freie Nummer am Lagerort.
 - Fehlt die ursprüngliche Kiste oder der Lagerort, stelle zuerst das fehlende Ziel wieder her oder wähle ein anderes aus.
 - Das rote Papierkorbsymbol beim Eintrag löscht ihn nach Bestätigung sofort endgültig. Das kannst du nicht rückgängig machen.
 
@@ -63,9 +63,11 @@ Der Kabelfinder nutzt die eingetragenen Anschlüsse und Längen. Bei einer Minde
 
 Sortlist nimmt die Anfangsbuchstaben des ersten und letzten Wortes im Lagerort. „Dominik Keller“ ergibt **DK01**, **DK02** und so weiter. Bei „Keller“ reicht **K**. Ist das Kürzel vergeben, ergänzt Sortlist einen Buchstaben, etwa **DKA**. Unter **Lagerorte** siehst du die Kürzel.
 
-Beim Verschieben erhält die Kiste die nächste Nummer am Zielort. Auch wenn du einen Lagerort umbenennst und sich sein Kürzel ändert, bekommen die zugehörigen Kisten neue Nummern. Vergebene Nummern bleiben reserviert.
+Unter **Neue Kiste → Einzeln** kannst du eine freie Zahl von 1 bis 99999 wählen. Das Kürzel gehört zum Lagerort. Beim Löschen oder Verschieben wird die bisherige Nummer sofort frei, auch solange die Kiste im Papierkorb liegt. Die übrigen Kisten behalten ihre Nummern.
 
-**Alte Etiketten funktionieren weiterhin mit dem Sortlist-Scanner.** Der QR-Code bleibt mit derselben Kiste verknüpft. Tippe bei manueller Eingabe die aktuelle Nummer ein. Drucke das Etikett bei Bedarf neu, damit der Text zur neuen Nummer passt.
+Beim Verschieben erhält die Kiste die kleinste freie Nummer am Zielort. Wenn du einen Lagerort umbenennst und sich sein Kürzel ändert, bekommen die zugehörigen Kisten neue Nummern.
+
+**Neue Kiste, neues Etikett.** Der QR-Code gehört dauerhaft zu einer bestimmten Kiste. Er öffnet auch nach einem Umzug dieselbe Kiste. Löschst du DK01 und legst eine neue DK01 an, drucke für sie einen neuen QR-Code. Bei manueller Eingabe öffnet DK01 die Kiste, die diese Nummer gerade trägt.
 
 ## Kiste mit dem Handy öffnen
 
