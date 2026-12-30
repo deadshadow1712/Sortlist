@@ -122,7 +122,6 @@ body.locked{overflow:hidden}
 #sheet::backdrop{background:#121c335c;backdrop-filter:blur(4px)}
 .sheethead{position:sticky;top:0;z-index:2;gap:8px;padding:17px 19px 15px 24px;border-bottom:1px solid var(--line);background:#fff}
 .sheethead h2{flex:1}
-.sheethead .quick-add{flex:none;width:44px;padding:0;margin-right:6px;border-radius:50%}
 .sheethead button:first-child{margin-left:-10px}
 .sheethead button:last-child{background:var(--soft);width:34px;height:34px}
 .sheetbody{padding:21px 24px 24px}
@@ -134,7 +133,13 @@ body.locked{overflow:hidden}
 .sect{margin:23px 0 0;padding-bottom:4px}
 .sect h3{font-size:17px;gap:8px}
 .sect span{padding:4px 8px;font-size:12px}
-.inside{margin-bottom:13px}
+/* Keep the controls outside the scroll area so they never cover an item. */
+#sheet[open]:has(>.box-footer){display:flex;flex-direction:column;overflow:hidden}
+#sheet:has(>.box-footer)>.sheethead{flex:none}
+#sheet:has(>.box-footer)>.sheetbody{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:8px}
+.box-footer{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:12px;border-top:1px solid var(--line);padding:10px 18px calc(10px + env(safe-area-inset-bottom))}
+.box-footer>button{flex:none;gap:12px;color:var(--blue);font-weight:610;border-radius:24px}
+.box-footer .quick-add{display:grid;place-items:center;width:48px;height:48px;padding:0;border-radius:50%}
 .inside .rowbody{gap:10px;padding-block:13px;min-height:64px}
 .inside .rowbody b{font-size:14px}
 .wide{width:100%;min-height:46px}
@@ -219,7 +224,8 @@ label.outline:focus-within{outline:2px solid var(--blue);outline-offset:3px}
 #undo button{flex:none;color:#c5d5ff;min-height:44px;font-weight:650;gap:6px}
 body>#undo{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);z-index:9;width:max-content;max-width:min(94%,510px)}
 body.locked>#undo{display:none}
-#sheet>#undo{position:sticky;bottom:0;margin:0 14px calc(14px + env(safe-area-inset-bottom))}
+.box-footer #undo{flex:1;min-width:0;padding:2px 12px}
+.box-footer #undo+button>span:first-child{display:none}
 #trash .bin-notice{display:flex;align-items:center;gap:8px;color:#186044;background:#eaf8f1;border-radius:10px;padding:11px 12px;font-size:14px;overflow-wrap:anywhere;margin-bottom:12px}
 .bin-empty{display:grid;justify-items:center;text-align:center;padding:24px 12px 22px;gap:8px}
 .bin-empty>svg{color:var(--blue);margin-bottom:8px}
