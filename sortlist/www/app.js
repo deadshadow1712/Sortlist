@@ -342,7 +342,7 @@ function photoField(item=false){
 function boxForm(k){
  const orig=box(k),b=orig||{id:null,name:'',loc:where||db.places[0].id,img:-1};
  modal(orig?b.code+' bearbeiten':'Neue Kiste',`<form id="boxform">
- ${field('name','Name',b.name,'z. B. Audiokabel','maxlength="55"')}
+ ${field('name','Name (optional)',b.name,'Leer lassen für eine Schreiblinie','maxlength="55"')}
  <label>Lagerort${select('loc',byLoc(),b.loc)}</label>
  <div class="number-preview" role="status"></div>
  ${photoField()}
@@ -366,7 +366,6 @@ function boxForm(k){
    if(form.querySelector('button[type=submit]').disabled)return;
    const f=new FormData(form);
    const name=String(f.get('name')).trim();
-   if(!name&&!orig)return fail('Bitte gib einen Namen ein.');
    const data={name,loc:Number(f.get('loc')),...photo()};
    write(orig?'PUT':'POST',orig?'boxes/'+k:'boxes',data,orig,savedId=>{
      if(!orig)selection.add(savedId);

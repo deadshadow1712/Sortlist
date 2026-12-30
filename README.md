@@ -4,7 +4,7 @@ Kisten und Gegenstände finden, Stückzahlen ändern und QR-Etiketten drucken. D
 
 Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Nummerierung mit **DK01**. Beim Verschieben ändert sich die sichtbare Nummer, der QR-Code bleibt gültig.
 
-**Version 0.4.1** druckt unter der Kistennummer den Namen oder eine Linie zum Beschriften. In der Druckvorschau kannst du den Drucker auswählen oder eine PDF speichern. Es gibt 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie Schnittlinien für Normalpapier in A4, A5 und A6. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
+**Ab Version 0.4.2** kannst du neue Kisten ohne Namen anlegen. Unter der Kistennummer druckt Sortlist dann eine Linie zum Beschriften. Den Namen kannst du später ergänzen. In der Druckvorschau kannst du den Drucker auswählen oder eine PDF speichern. Es gibt 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie Schnittlinien für Normalpapier in A4, A5 und A6. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
 
 Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfläche nutzt die [HTTP-Schnittstelle](API.md) von FastAPI. Geöffnete Übersichten und Kisten prüfen alle fünf Sekunden, ob sich etwas geändert hat.
 

@@ -94,6 +94,20 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(response.json()["id"], "K11")
             self.assertEqual(find(response.json()["inventory"]["boxes"], "K11")["code"], "K11")
 
+    def test_unnamed_boxes_get_distinct_numbers_and_can_be_named_later(self):
+        loc, _ = self.write("POST", "places", {"name": "Dominik Keller"})
+        first, _ = self.write("POST", "boxes", {"name": "", "loc": loc})
+        second, state = self.write("POST", "boxes", {"name": "   ", "loc": loc})
+        self.assertNotEqual(first, second)
+        for key, code in ((first, "DK01"), (second, "DK02")):
+            box = find(state["boxes"], key)
+            self.assertEqual((box["code"], box["name"]), (code, ""))
+        box = find(state["boxes"], second)
+        for name in ("Diverse Kabel", ""):
+            self.write("PUT", f"boxes/{second}", {"name": name, "loc": loc}, box)
+            box = find(self.read()["boxes"], second)
+            self.assertEqual((box["code"], box["name"]), ("DK02", name))
+
     def test_move_allocates_next_local_code_and_keeps_qr_id_contents_and_photo(self):
         source, _ = self.write("POST", "places", {"name": "Dominik Keller"})
         target, _ = self.write("POST", "places", {"name": "Marleen im Keller"})

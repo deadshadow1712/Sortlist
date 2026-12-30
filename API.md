@@ -1,4 +1,4 @@
-# Sortlist-API · 0.4.1
+# Sortlist-API · 0.4.2
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
@@ -25,6 +25,7 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` und dem aktualisierten `in
 
 `PUT` und `DELETE` funktionieren auch für `places/{id}` und `boxes/{code}`. Sende bei beiden Methoden den Wert `rev` des jeweiligen Eintrags als Header in Anführungszeichen, beispielsweise `If-Match: "1"`. Die Versionsnummer des gesamten Inventars dient nur zum Aktualisieren der Ansicht.
 
+- Bei Kisten ist `"name": ""` erlaubt. Die Kiste erhält auch ohne Namen eine Nummer und eine feste ID.
 - `box` und der Pfadparameter in `boxes/{code}` verwenden immer die feste Kisten-ID wie `K02`. `loc` ist die numerische ID des Lagerorts.
 - `n` ist eine ganze Zahl von 0 bis 99999 oder `null` für einen Eintrag ohne Mengenzählung. Der Endpunkt `adjust` erlaubt nur +1 oder −1 und addiert direkt zum letzten gespeicherten Wert.
 

@@ -4,7 +4,7 @@
 
 ## Erste Schritte
 
-1. Öffne eine der zehn leeren Kisten im Keller, etwa K02. Gib ihr unter **Bearbeiten** einen Namen und bei Bedarf ein Foto.
+1. Öffne eine der zehn leeren Kisten im Keller oder wähle **Neue Kiste** und einen Lagerort. Die Kistennummer wird automatisch vergeben. Den Namen kannst du auch später unter **Bearbeiten** eintragen oder wieder löschen. Der QR-Code bleibt gültig.
 2. Tippe auf **Gegenstand hinzufügen**. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** passt du gezählte Bestände an.
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.

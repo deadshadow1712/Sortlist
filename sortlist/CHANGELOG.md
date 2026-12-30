@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.4.2
+
+- Beim Anlegen einer Kiste kannst du den Namen leer lassen. Auf dem Etikett erscheint dann eine Schreiblinie. Den Namen kannst du später unter **Bearbeiten** ergänzen oder löschen. Kistennummer und QR-Code bleiben dabei gleich.
+
 ## 0.4.1
 
 - Die **Druckvorschau** zeigt den ganzen Bogen. Über **Drucken** wählst du den Drucker aus. Mit **PDF speichern** lädst du bei Bedarf eine Datei herunter.
