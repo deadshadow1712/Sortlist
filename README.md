@@ -6,6 +6,8 @@ Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Numm
 
 **Version 0.5.0** lässt dich [mehrere Kisten auf einmal anlegen](sortlist/DOCS.md#mehrere-kisten-anlegen) und direkt die passenden Etiketten vorbereiten. Jeder Name ist optional.
 
+Scanne [neue QR-Etiketten](sortlist/DOCS.md#kiste-mit-dem-handy-öffnen) mit der Handykamera und tippe auf den App-Link. Die Home-Assistant-App öffnet die Kiste. Ältere Etiketten funktionieren weiterhin mit **Scannen** in Sortlist.
+
 Mit [Favoriten, eigenen Kategorien, der Suche mit Synonymen und dem Kabelfinder](sortlist/DOCS.md#gegenstände-finden) findest du deine Gegenstände. Wähle etwa USB-C und HDMI mit einer Mindestlänge von 2 Metern. Die Reihenfolge der Anschlüsse ist egal.
 
 Beim Anlegen zeigt Sortlist passende Gegenstände in anderen Kisten an. Du kannst den Bestand erhöhen oder einen neuen Eintrag anlegen. Gelöschte Einträge lassen sich zehn Sekunden lang direkt zurückholen und bleiben bis zu 30 Tage im [Papierkorb](sortlist/DOCS.md#papierkorb).
@@ -57,6 +59,7 @@ python -m unittest discover -s tests -p item_search.py -v
 python -m unittest discover -s tests -p duplicates.py -v
 python -m unittest discover -s tests -p trash_ui.py -v
 python -m unittest discover -s tests -p label_printing.py -v
+python -m unittest discover -s tests -p box_links.py -v
 ```
 
 Das [Sortlist-Symbol](sortlist/www/assets/mark.svg) ist die Vorlage für das App-Symbol und das Logo mit dem Schriftzug in Inter.
