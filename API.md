@@ -1,8 +1,6 @@
-# Sortlist-API · 0.5.0
+# Sortlist-API · 0.4.2
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
-
-Im Home-Assistant-Betrieb nimmt Sortlist nur Verbindungen vom Supervisor an. Der Browser ruft die API unter demselben Ursprung wie die App auf. Anfragen mit `Sec-Fetch-Site: cross-site` oder `same-site` werden abgewiesen. Die API hat keine CORS-Freigabe. Bei HTTP 401 oder 403 blendet die Oberfläche den Bestand aus, verwirft wartende Änderungen und pausiert die automatische Abfrage bis zum manuellen Neuabruf.
 
 ## Bestand lesen
 
@@ -21,28 +19,15 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` und dem aktualisierten `in
 | Lagerort anlegen | `POST ./api/places` | `{"name":"Büro"}` |
 | Kiste anlegen | `POST ./api/boxes` | `{"name":"USB-Kabel","loc":1}` |
 | Gegenstand anlegen | `POST ./api/items` | `{"box":"K02","name":"HDMI-Kabel","n":3,"note":"2 m"}` |
-| Favorit setzen oder entfernen | `PUT ./api/items/1/favorite` | `{"favorite":true}` oder `{"favorite":false}` |
 | Stückzahl anpassen | `POST ./api/items/1/adjust` | `{"delta":-1}` |
 | Eintrag bearbeiten | `PUT ./api/items/1` | `{"box":"K01","name":"HDMI-Kabel","n":2,"note":"2 m"}` |
 | Eintrag löschen | `DELETE ./api/items/1` | Kein Inhalt |
 
 `PUT` und `DELETE` funktionieren auch für `places/{id}` und `boxes/{code}`. Sende bei beiden Methoden den Wert `rev` des jeweiligen Eintrags als Header in Anführungszeichen, beispielsweise `If-Match: "1"`. Die Versionsnummer des gesamten Inventars dient nur zum Aktualisieren der Ansicht.
 
+- Bei Kisten ist `"name": ""` erlaubt. Die Kiste erhält auch ohne Namen eine Nummer und eine feste ID.
 - `box` und der Pfadparameter in `boxes/{code}` verwenden immer die feste Kisten-ID wie `K02`. `loc` ist die numerische ID des Lagerorts.
 - `n` ist eine ganze Zahl von 0 bis 99999 oder `null` für einen Eintrag ohne Mengenzählung. Der Endpunkt `adjust` erlaubt nur +1 oder −1 und addiert direkt zum letzten gespeicherten Wert.
-
-## Favoriten, Kategorien und Kabel
-
-Jeder Gegenstand enthält die folgenden fünf Felder. Beim Anlegen sind sie optional. Lässt du ein Feld beim Bearbeiten mit `PUT ./api/items/{id}` weg, bleibt sein Wert erhalten. Sende den Standardwert, um das Feld zurückzusetzen.
-
-| Feld | Inhalt | Standardwert |
-| --- | --- | --- |
-| `favorite` | Gemeinsamer Favorit für alle Geräte, `true` oder `false` | `false` |
-| `category` | Kategorie mit maximal 45 Zeichen | `""` |
-| `connector_a`, `connector_b` | Anschlüsse mit je maximal 40 Zeichen, z. B. `"USB-C"` und `"HDMI"` | jeweils `""` |
-| `length_cm` | Länge in ganzen Zentimetern von 1 bis 999999, z. B. `200` für 2 m | `null` |
-
-Der Endpunkt `PUT ./api/items/{id}/favorite` erwartet nur `favorite` und den Header `If-Match` mit der aktuellen Revision des Gegenstands. Er setzt den gewünschten Stern, erhöht die Revision und gibt wie die übrigen Änderungen den aktualisierten Bestand zurück.
 
 ## Fotos
 
@@ -54,21 +39,7 @@ Jede Kiste und jeder Gegenstand kann ein Foto haben. `img` enthält den relative
 | Gegenstand | `GET ./api/items/1/photo?v=7` |
 | Vorschau | `GET ./api/items/1/photo?v=7&thumbnail=1` |
 
-Beim Anlegen und Bearbeiten kannst du unter `img` eine JPEG-Daten-URL (`data:image/jpeg;base64,…`) mit höchstens 1024 Pixeln je Seite senden. Das Limit von 1 MiB gilt für die gesamte JSON-Anfrage. Der Server berücksichtigt die Bildausrichtung, entfernt Metadaten und erzeugt die Vorschau. Sende `thumb` nie mit. Lass `img` beim Bearbeiten weg, um das Foto beizubehalten. Mit `"img": -1` entfernst du es. Beim Löschen eines Gegenstands wandern Foto und Vorschau mit in den Papierkorb. Die bisherigen Foto-URLs liefern währenddessen HTTP 404.
-
-## Papierkorb
-
-Ein erfolgreiches `DELETE` für einen Gegenstand, eine leere Kiste oder einen leeren Lagerort liefert zusätzlich zu `id` und `inventory` die eindeutige `trash_id` für genau diesen Löschvorgang. Die Versionsprüfung über `If-Match` bleibt bestehen. Der Papierkorb gehört zum gemeinsamen Inventar. Die App holt seinen Inhalt separat ab.
-
-| Aktion | Pfad | Inhalt |
-| --- | --- | --- |
-| Einträge lesen | `GET ./api/trash` | Antwort mit `server_time` und `entries`, neueste zuerst |
-| Wiederherstellen | `POST ./api/trash/{trash_id}/restore` | `{}` für das ursprüngliche Ziel, alternativ `{"box":"K02"}` für einen Gegenstand oder `{"loc":1}` für eine Kiste |
-| Endgültig löschen | `DELETE ./api/trash/{trash_id}` | Ohne Inhalt |
-
-Jeder Eintrag liefert seine Papierkorb-ID als `id`, seinen Typ als `kind` (`item`, `box` oder `place`), Angaben zum ursprünglichen Ziel, `deleted_at` und `expires_at`. Zeitangaben sind Unix-Zeitstempel in Sekunden. Fotos und Vorschaubilder sind in der Liste nicht enthalten.
-
-Beide Schreibaktionen im Papierkorb benötigen nur die eindeutige Papierkorb-ID, keinen `If-Match`-Header. Sie liefern `id` und `inventory`. Die Wiederherstellung erhält die ursprüngliche Inventar-ID und erhöht die Revision. Fehlt das Ziel oder ist der Name eines Lagerorts belegt, bleibt der Eintrag bei HTTP 409 im Papierkorb. Ab genau 30 Tagen sowie nach erfolgreicher Wiederherstellung oder endgültiger Löschung ist die Papierkorb-ID ungültig (HTTP 404).
+Beim Anlegen und Bearbeiten kannst du unter `img` eine JPEG-Daten-URL (`data:image/jpeg;base64,…`) mit höchstens 1024 Pixeln je Seite senden. Das Limit von 1 MiB gilt für die gesamte JSON-Anfrage. Der Server berücksichtigt die Bildausrichtung, entfernt Metadaten und erzeugt die Vorschau. Sende `thumb` nie mit. Lass `img` beim Bearbeiten weg, um das Foto beizubehalten. Mit `"img": -1` entfernst du es. Beim Löschen eines Gegenstands werden sein Foto und die Vorschau mitgelöscht.
 
 ## Fehler behandeln
 

@@ -338,3 +338,36 @@ class LocationLabels(LabelBrowser):
             page.locator("#manual button").click()
             expect(title).to_have_text(expected)
             close.click()
+
+
+class OptionalBoxName(LabelBrowser):
+    def test_create_without_name_then_label_and_clear(self):
+        page = self.open_labels()
+        self.assertTrue(page.request.post(self.url + "api/places", data={"name": "Dominik Keller"}).ok)
+        self.assertTrue(page.request.post(self.url + "api/boxes", data={"loc": 2, "name": "Audio"}).ok)
+        page.reload()
+        page.locator('[data-action="newbox"]').click()
+        page.locator('#boxform select[name="loc"]').select_option(label="Dominik Keller")
+        expect(page.locator("#boxform .number-preview")).to_contain_text("DK02")
+
+        def save_and_preview(name=""):
+            page.locator('#boxform button[type="submit"]').click()
+            expect(page.locator("#sheet h2")).to_have_text("Kiste DK02")
+            page.reload()
+            page.locator('[data-action="qr"][data-id="K12"]').click()
+            page.locator('#sheet [data-action="singlepdf"]').click()
+            self.preview_button.click()
+            expect(self.sheets.locator("text")).to_have_text(["DK02", name] if name else ["DK02"])
+            expect(self.sheets.locator("line")).to_have_count(0 if name else 1)
+            path = self.sheets.locator("path").get_attribute("d")
+            self.assertTrue(path)
+            self.back.click()
+            page.get_by_role("button", name="Kisten", exact=True).click()
+            return path
+
+        qr = save_and_preview()
+        for name in ("Diverse Kabel", "   "):
+            page.locator('[data-action="box"][data-id="K12"]').click()
+            page.locator('#sheet [data-action="editbox"]').click()
+            page.locator('#boxform input[name="name"]').fill(name)
+            self.assertEqual(save_and_preview(name.strip()), qr)
