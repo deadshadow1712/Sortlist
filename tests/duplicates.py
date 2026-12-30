@@ -1,4 +1,4 @@
-"""Optional Playwright tests for duplicate handling in the new item form."""
+"""Optional Playwright tests for adding items and handling duplicates."""
 
 import os
 import socket
@@ -29,7 +29,7 @@ class Duplicates(unittest.TestCase):
         self.browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
         self.addCleanup(self.browser.close)
 
-    def open_form(self, items, *, mobile=False):
+    def open_box(self, box, items, *, mobile=False):
         size = {"width": 320, "height": 700} if mobile else {"width": 1280, "height": 900}
         page = self.browser.new_page(viewport=size, is_mobile=mobile, has_touch=mobile)
         page.set_default_timeout(5000)
@@ -40,12 +40,38 @@ class Duplicates(unittest.TestCase):
             response = page.request.post(self.url + "api/items", data=item)
             self.assertTrue(response.ok, response.text())
         page.goto(self.url)
-        page.locator('[data-action="box"][data-id="K01"]').click()
-        page.locator('#sheet [data-action="newitem"]').click()
+        page.locator(f'[data-action="box"][data-id="{box}"]').click()
+        return page
+
+    def open_form(self, items, *, mobile=False):
+        page = self.open_box("K01", items, mobile=mobile)
+        page.locator('#sheet .sheetbody [data-action="newitem"]').click()
         self.form = page.locator("#itemform")
         self.name = self.form.locator('[name="name"]')
         self.matches = self.form.locator(".duplicate")
         return page
+
+    def test_mobile_add_from_header_of_long_box(self):
+        items = [{"box": "K02", "name": f"Kabel {i}", "n": 1} for i in range(25)]
+        page = self.open_box("K02", items, mobile=True)
+        sheet = page.locator("#sheet")
+        add = sheet.locator('.sheethead [data-action="newitem"]')
+        expect(add).to_be_in_viewport(ratio=1)
+        expect(sheet.locator('.sheetbody [data-action="newitem"]')).not_to_be_in_viewport()
+        sheet.evaluate("el => el.scrollTop = (el.scrollHeight - el.clientHeight) / 2")
+        self.assertGreater(sheet.evaluate("el => el.scrollTop"), 0)
+        expect(add).to_be_in_viewport(ratio=1)
+        add.tap()
+        form = page.locator("#itemform")
+        expect(form.locator('[name="target"]')).to_have_value("K02")
+        form.locator('[name="name"]').fill("Messgerät")
+        form.locator("button[type=submit]").tap()
+        expect(sheet.locator("h2")).to_have_text("Kiste K02")
+        expect(sheet.locator(".inside")).to_contain_text("Messgerät")
+        expect(add).to_be_in_viewport(ratio=1)
+        add.tap()
+        expect(form.locator('[name="target"]')).to_have_value("K02")
+        expect(form.locator('[name="name"]')).to_be_empty()
 
     def test_select_one_match_and_keep_existing_details(self):
         page = self.open_form([
