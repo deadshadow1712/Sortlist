@@ -2,7 +2,7 @@
 
 **Woran erkenne ich die Test-App?** In **Sortlist Test** siehst du oben einen orangefarbenen Streifen mit der Versionsnummer. Die Test-App hat ein eigenes Inventar. Änderungen an Kisten, Stückzahlen und Fotos bleiben dort auch nach einem Update getrennt vom Bestand in **Sortlist**.
 
-Die Zahl in Klammern bezeichnet das Testpaket. Mehrere Testpakete können zur selben geplanten Version gehören. Für einen reinen Fehlerfix nach einer Veröffentlichung erhöhen wir die dritte Zahl, zum Beispiel von 0.4.0 auf 0.4.1.
+Die Zahl in Klammern bezeichnet das Testpaket. Mehrere Testpakete können zur selben geplanten Version gehören. Die vierte Zahl in **0.5.3.1** steht für die erste Korrektur von 0.5.3.
 
 ## Anmeldung und Zugriff
 
@@ -13,7 +13,7 @@ Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formu
 ## Erste Schritte
 
 1. Öffne eine der zehn leeren Kisten im Keller oder wähle **Neue Kiste** und einen Lagerort. Sortlist schlägt die kleinste freie Nummer vor. Du kannst die Zahl neben dem Kürzel ändern. Den Namen kannst du auch später unter **Bearbeiten** eintragen oder wieder löschen. Der QR-Code bleibt gültig.
-2. Tippe unten rechts auf das blaue **+**, um einen Gegenstand hinzuzufügen. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** in der Zeile eines Gegenstands passt du seine Stückzahl an.
+2. Tippe unten rechts auf das blaue **+**, um einen Gegenstand hinzuzufügen. Die Stückzahl ist auf **1** voreingestellt. Ändere sie oder leere das Feld, wenn du keine Menge erfassen möchtest. Mit **+** und **−** in der Zeile eines Gegenstands passt du seine Stückzahl an.
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.
 

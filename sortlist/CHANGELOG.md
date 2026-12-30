@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.5.3.1
+
+- Bei neuen Gegenständen ist die Stückzahl **1** voreingestellt. Du kannst sie ändern oder das Feld für **Ohne Menge** leeren. Bestehende Einträge bleiben unverändert.
+
 ## 0.5.3
 
 - Das **+** zum Hinzufügen bleibt unten rechts in der geöffneten Kiste. Die Liste scrollt darüber, sodass du auch beim letzten Eintrag die Stückzahl ändern kannst.
