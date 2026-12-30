@@ -57,21 +57,67 @@ class LabelBrowser(unittest.TestCase):
             link.click()
         self.format = page.locator("#label-format")
         self.skip = page.locator("#label-skip")
-        self.pdf = page.locator('#main [data-action="pdf"]')
+        self.preview_button = page.locator('#main [data-action="print-preview"]')
+        self.preview = page.locator("#print-preview")
+        self.sheets = self.preview.locator("svg.print-page")
+        self.back = self.preview.get_by_role("button", name="Zurück", exact=True)
+        expect(self.preview_button).to_have_accessible_name("Druckvorschau")
         expect(self.format).to_have_value("3490")
         expect(self.skip).to_have_value("0")
         return page
 
     def download_pages(self, page):
+        self.preview_button.click()
+        return self.save_preview(page)
+
+    def save_preview(self, page):
         with page.expect_download() as download:
-            self.pdf.click()
+            self.preview.get_by_role("button", name="PDF speichern", exact=True).click()
         data = download.value.path().read_bytes()
         self.assertTrue(data.startswith(b"%PDF-"))
         # The generator writes one ASCII content stream per sheet.
-        return re.findall(rb"^stream\n(.*?)^endstream", data, re.M | re.S)
+        pages = re.findall(rb"^stream\n(.*?)^endstream", data, re.M | re.S)
+        expect(self.preview).to_be_visible()
+        expect(self.sheets).to_have_count(len(pages))
+        self.back.click()
+        expect(self.preview).to_be_hidden()
+        return pages
 
 
 class LabelPrinting(LabelBrowser):
+    def test_preview_print_and_cancel_on_phone(self):
+        page = self.open_labels(mobile=True)
+        downloads = []
+        page.on("download", lambda file: downloads.append(file.suggested_filename))
+        page.evaluate("() => { window.printCalls = 0; window.print = () => window.printCalls++ }")
+        self.format.select_option("A6")
+        page.locator('#label-grid [data-slot="2"]').tap()
+        page.locator('.sticker[for="selectK02"]').tap()
+        self.preview_button.tap()
+        expect(self.preview).to_be_visible()
+        self.assertTrue(self.preview.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        expect(self.sheets).to_have_count(3)
+        for i, codes in enumerate([["K01", "K03"], ["K04", "K05", "K06", "K07"], ["K08", "K09", "K10"]]):
+            sheet = self.sheets.nth(i)
+            self.assertEqual(sheet.evaluate("el => [el.viewBox.baseVal.width, el.viewBox.baseVal.height]"), [105, 148])
+            expect(sheet.locator("text")).to_have_text(codes)
+        self.assertEqual(page.evaluate("window.printCalls"), 0)
+        self.preview.get_by_role("button", name="Drucken", exact=True).tap()
+        self.assertEqual(page.evaluate("window.printCalls"), 1)
+        expect(self.preview).to_be_visible()
+        self.back.tap()
+        expect(self.preview).to_be_hidden()
+        self.preview_button.tap()
+        expect(self.sheets).to_have_count(3)
+        page.keyboard.press("Escape")
+        expect(self.preview).to_be_hidden()
+        expect(self.format).to_have_value("A6")
+        expect(self.skip).to_have_value("2")
+        expect(page.locator("[data-label]:checked")).to_have_count(9)
+        expect(page.locator('[data-label="K02"]')).not_to_be_checked()
+        self.assertEqual(page.evaluate("window.printCalls"), 1)
+        self.assertEqual(downloads, [])
+
     def test_partial_sheet_and_single_box(self):
         page = self.open_labels()
         page.locator('#label-grid button[data-slot="5"]').click()
@@ -79,7 +125,7 @@ class LabelPrinting(LabelBrowser):
         self.format.select_option("3483")
         expect(self.skip).to_have_value("0")
         self.skip.fill("4")
-        expect(self.pdf).to_be_disabled()
+        expect(self.preview_button).to_be_disabled()
         self.skip.fill("3")
         expect(page.locator('#label-grid button[data-slot="3"]')).to_have_text("K01")
         expect(page.locator("#label-start")).to_contain_text("4 Seiten")
@@ -91,9 +137,9 @@ class LabelPrinting(LabelBrowser):
         )
 
         page.locator('[data-action="selectall"]').click()
-        expect(self.pdf).to_be_disabled()
+        expect(self.preview_button).to_be_disabled()
         page.locator('[data-label="K01"]').check()
-        expect(self.pdf).to_be_enabled()
+        expect(self.preview_button).to_be_enabled()
         page.get_by_role("button", name="Kisten", exact=True).click()
         page.locator('[data-action="qr"][data-id="K07"]').click()
         page.locator('#sheet [data-action="singlepdf"]').click()
@@ -234,6 +280,7 @@ class LocationLabels(LabelBrowser):
         boxes.click()
         page.locator('[data-action="box"][data-id="K01"]').click()
         page.locator('#sheet [data-action="editbox"]').click()
+        page.locator('#boxform input[name="name"]').fill("Diverse Kabel")
         page.locator('#boxform select[name="loc"]').select_option(label="Dominik Keller")
         expect(page.locator("#boxform .number-preview")).to_contain_text("K01 → DK01")
         page.locator('#boxform button[type="submit"]').click()
@@ -256,9 +303,29 @@ class LocationLabels(LabelBrowser):
         page.locator('#sheet [data-action="singlepdf"]').click()
         expect(page.locator('[data-label="K01"]')).to_be_checked()
         expect(page.locator('#label-grid [data-slot="0"]')).to_have_text("DK01")
-        (sheet,) = self.download_pages(page)
+        expect(page.locator('.sticker:has([data-label="K01"])')).to_contain_text("Diverse Kabel")
+        expect(page.locator('.sticker:has([data-label="K02"]) .write-line')).to_have_count(1)
+        write_line = re.compile(rb"^.* m .* l S$", re.M)
+        self.preview_button.click()
+        expect(self.sheets.locator("text")).to_have_text(["DK01", "Diverse Kabel"])
+        expect(self.sheets.locator("line")).to_have_count(0)
+        (sheet,) = self.save_preview(page)
         self.assertIn(b"(DK01) Tj", sheet)
+        self.assertIn(b"(Diverse Kabel) Tj", sheet)
         self.assertNotIn(b"(K01) Tj", sheet)
+        self.assertNotRegex(sheet, write_line)
+
+        page.locator('[data-label="K02"]').check()
+        self.preview_button.click()
+        expect(self.sheets.locator("text")).to_have_text(["DK01", "Diverse Kabel", "K02"])
+        expect(self.sheets.locator("line")).to_have_count(1)
+        (mixed,) = self.save_preview(page)
+        self.assertIn(b"(DK01) Tj", mixed)
+        self.assertIn(b"(K02) Tj", mixed)
+        self.assertEqual(mixed.count(b"(Diverse Kabel) Tj"), 1)
+        self.assertEqual(len(write_line.findall(mixed)), 1)
+        self.assertNotIn(b"Freie Kiste", mixed)
+        self.assertNotIn(b"SORTLIST", mixed)
 
         # A visible Keller number can equal a different box's internal QR ID.
         for place, name in [(2, "Audio"), (1, "Video")]:

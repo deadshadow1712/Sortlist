@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.4.1
+
+- Die **Druckvorschau** zeigt den ganzen Bogen. Über **Drucken** wählst du den Drucker aus. Mit **PDF speichern** lädst du bei Bedarf eine Datei herunter.
+- Auf dem Etikett steht unter der Kistennummer der gespeicherte Name. Ohne eigenen Namen bleibt dort eine Linie zum Beschriften mit dem Stift. Der QR-Code bleibt unverändert.
+
 ## 0.4.0
 
 - Kistennummern richten sich nach dem Lagerort, etwa DK01 für „Dominik Keller“. Beim Verschieben zeigt Sortlist die neue Nummer vor dem Speichern an. Gedruckte QR-Codes bleiben gültig. Bitte vor dem Update die App und ihre Daten sichern.

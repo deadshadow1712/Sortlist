@@ -47,7 +47,7 @@ function applyInventory(next){
 }
 function canRefresh(){
  // Never replace a form, a confirmation or a live camera while the user is busy.
- return !pending&&!document.hidden&&!viewer.open&&(!D.open||D.querySelector('.inside'));
+ return !pending&&!document.hidden&&!viewer.open&&!$('#print-preview')&&(!D.open||D.querySelector('.inside'));
 }
 async function refresh(){
  if(syncing||!canRefresh())return;
@@ -144,12 +144,12 @@ function render(){
  layout();
  let isBox=page==='boxes',isLabel=page==='print',canFilter=isBox||page==='items';
  let numb=isBox?db.boxes.length:page==='items'?db.boxes.flatMap(b=>b.items).length:db.places.length;
- let action=isBox?'newbox':page==='places'?'newplace':isLabel?'pdf':'newitem';
- let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'PDF erstellen':'Hinzufügen';
+ let action=isBox?'newbox':page==='places'?'newplace':isLabel?'print-preview':'newitem';
+ let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'Druckvorschau':'Hinzufügen';
  let filt=where||kind!=='all'||sort!=='number';
  $('#main').innerHTML=`<div class="wrap content">
  <div class="heading"><h1>${pages[page][2]}${!isLabel?` <span>${numb}</span>`:''}</h1>
- <button class="primary" data-action="${action}" ${isLabel&&!selection.size?'disabled':''}>${I(isLabel?'file-down':'plus',21)}${add}</button></div>
+ <button class="primary" data-action="${action}" ${isLabel&&!selection.size?'disabled':''}>${I(isLabel?'printer':'plus',21)}${add}</button></div>
  ${canFilter?`<div class="bar"><label class="search">${I('search',21)}
  <input id="q" type="search" autocomplete="off" placeholder="${isBox?(window.innerWidth<435?'Kisten und Inhalte':'Kisten und Inhalte durchsuchen'):'Gegenstände suchen'}" aria-label="Inventar durchsuchen" value="${E(term)}">${term?'':'<kbd>/</kbd>'}</label>
  <button class="outline filters ${filt?'on':''}" data-action="filter" aria-label="Filtern und sortieren">${I('sliders-horizontal',18)}<span>Filter</span></button>
@@ -160,7 +160,7 @@ function render(){
  <div id="results"></div>
  <footer><button data-action="about">${I('info',15)} Über Sortlist</button><span>Gemeinsames Inventar</span></footer>
  </div>`;
- if(isLabel)printOptions.mount($('.paper'),selectedBoxes(),$('#main [data-action=pdf]'));
+ if(isLabel)printOptions.mount($('.paper'),selectedBoxes(),$('#main [data-action=print-preview]'));
  results();
 }
 function visual(b,s=''){
@@ -197,7 +197,7 @@ function results(){
     <div class="tags">${bs.map(b=>`<button data-action="box" data-id="${b.id}" title="${E(title(b))}">${b.code}</button>`).join('')}</div>
     <button class="outline" data-action="byplace" data-id="${p.id}">Kisten anzeigen</button></section>`}).join('')}</div>`;
  } else {
-  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b)}<div><strong>${b.code}</strong><small>${E(title(b))}</small></div></label>`).join('')}</div>`
+  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b)}<div><strong>${b.code}</strong>${b.name.trim()?`<small>${E(b.name)}</small>`:'<small class="write-line" aria-label="Zum Beschriften"></small>'}</div></label>`).join('')}</div>`
  }
  const filtersActive=term.trim()||where||kind!=='all';
  el.innerHTML=(where&&page!=='places'&&page!=='print'?`<button class="chip" data-action="clear">${I('map-pin',15)}${E(db.places.find(l=>l.id===where)?.name)}${I('x',15)}</button>`:'')+(html||`<div class="nothing">${I('package-search',40)}<h2>${filtersActive?'Keine Treffer':'Noch keine Einträge'}</h2><button class="link" data-action="${filtersActive?'clear':page==='items'?'newitem':'newbox'}">${filtersActive?'Suche und Filter zurücksetzen':page==='items'?'Gegenstand hinzufügen':'Kiste anlegen'}</button></div>`);
@@ -551,15 +551,10 @@ document.addEventListener('click',async e=>{
    document.querySelectorAll('[data-label]').forEach(input=>input.checked=selection.has(input.dataset.label));
    updateLabelSelection();break;
   case 'singlepdf':selection=new Set([k]);toPage('print');break;
-  case 'pdf':{
+  case 'print-preview':
    if(page!=='print'||!selection.size||btn.disabled)return;
-   try{
-    const {blob,filename}=printOptions.pdf();
-    const link=document.createElement('a');const url=URL.createObjectURL(blob);
-    link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),90000);
-   }catch{fail('PDF konnte nicht erstellt werden.')}
+   try{printOptions.preview()}catch{fail('Druckvorschau konnte nicht geöffnet werden.')}
    break;
-  }
  }
 });
 document.addEventListener('change',e=>{

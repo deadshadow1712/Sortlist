@@ -31,39 +31,79 @@ export function validateLayout(layout) {
 // Original labels used the same string for the QR payload and printed text.
 function labelData(entry) {
   if (typeof entry === 'string' && /^[A-Za-z0-9_-]{1,16}$/.test(entry)) {
-    return { id: entry, code: entry }
+    return { id: entry, code: entry, name: '' }
   }
   const { id, code } = entry ?? {}
   if (typeof id !== 'string' || !/^K(?:0[1-9]|[1-9][0-9]{1,4})$/.test(id) ||
       typeof code !== 'string' || !/^[A-Z0-9]{1,16}$/.test(code)) {
     throw new Error('Ungültige Kistenkennung.')
   }
-  return { id, code }
+  // Only print an actual name, never the UI's generated placeholder.
+  const name = typeof entry.name === 'string' ? entry.name.trim().replace(/\s+/gu, ' ').normalize('NFC') : ''
+  return { id, code, name }
 }
 
-function label({ id, code }, index, layout) {
-  const { paperHeight, columns, width, height, left, top, gapX, gapY } = layout
-  // Count slots from the top left, then switch to PDF coordinates at the centre.
+// Helvetica widths in thousandths of an em, indexed by printable ASCII.
+const widths = [
+  278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,
+  556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,
+  1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,
+  667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,
+  333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,
+  556,556,333,500,278,556,500,722,500,500,500,334,260,334,584
+]
+function nameWidth(text) {
+  let em = 0
+  for (const ch of text) {
+    const base = ch.normalize('NFD').charCodeAt(0)
+    em += (widths[base - 32] ?? (ch === 'ß' ? 611 : 1000)) / 1000
+  }
+  return em
+}
+
+// Fit whole words where possible. Even an unbroken 55-character name must fit.
+function fitName(name, width, height, maxSize) {
+  const single = Math.min(maxSize, width / nameWidth(name))
+  if (single >= 0.8 * maxSize) return { lines: [name], size: single }
+  for (let size = maxSize; size > single; size *= 0.94) {
+    const lines = []
+    let line = ''
+    for (const word of name.split(' ')) {
+      if (line && nameWidth(line + ' ' + word) * size > width) {
+        lines.push(line)
+        line = ''
+      }
+      if (line) line += ' '
+      for (const ch of word) {
+        if (line && nameWidth(line + ch) * size > width) {
+          lines.push(line)
+          line = ''
+        }
+        line += ch
+      }
+    }
+    lines.push(line)
+    if (lines.length * size * 1.18 <= height) return { lines, size }
+  }
+  return { lines: [name], size: single }
+}
+
+// Both the browser and the optional PDF use this geometry (mm from top left).
+function label({ id, code, name }, index, layout) {
+  const { columns, width, height, left, top, gapX, gapY } = layout
   const cx = left + (index % columns) * (width + gapX) + width / 2
-  const cy = paperHeight - top - Math.floor(index / columns) * (height + gapY) - height / 2
-  // The wide design preserves the original 3490 geometry. Narrow labels put
-  // the number below the QR code. Both reserve at least four clear modules per side.
+  const cy = top + Math.floor(index / columns) * (height + gapY) + height / 2
+  // Preserve the QR geometry and its four clear modules on all sheets.
   const stacked = width < height * 1.6
   const unit = Math.min(width / (stacked ? 28 : 64), height / 36, 2.5)
   const x = cx - (stacked ? 10 : 28) * unit
-  const y = cy - (stacked ? 6 : 11) * unit
+  const y = cy - (stacked ? 14 : 11) * unit
   const symbol = qr(0, 'Q')
   symbol.addData('sortlist:v1:' + id, 'Byte')
   symbol.make()
   const n = symbol.getModuleCount()
-  const scale = pt((stacked ? 20 : 22) * unit / n)
-  const commands = ['q']
-  // Draw only the occupied rectangles, in page coordinates before scaling the QR.
-  if (layout.cutLines) {
-    commands.push('0.68 G', '0.35 w',
-      [pt(cx - width / 2), pt(cy - height / 2), pt(width), pt(height), 're S'].join(' '))
-  }
-  commands.push('0 g', scale + ' 0 0 ' + scale + ' ' + pt(x) + ' ' + pt(y) + ' cm')
+  const scale = (stacked ? 20 : 22) * unit / n
+  const runs = []
   for (let row = 0; row < n; row++) {
     for (let col = 0; col < n;) {
       if (!symbol.isDark(row, col)) {
@@ -72,7 +112,7 @@ function label({ id, code }, index, layout) {
       }
       const start = col++
       while (col < n && symbol.isDark(row, col)) col++
-      commands.push([start, n - row - 1, col - start, 1, 're'].join(' '))
+      runs.push([start, row, col - start])
     }
   }
 
@@ -81,24 +121,29 @@ function label({ id, code }, index, layout) {
   for (const char of code) {
     em += /[0-9]/.test(char) ? 0.556 : /[MWmw]/.test(char) ? 0.945 : 0.778
   }
-  const brand = !stacked && unit >= 0.6
-  const available = stacked ? width - 4 * unit : 28 * unit
-  const size = Math.min((stacked ? 19 : 38) * unit, available * pointsPerMm / em)
-  const textX = stacked ? cx - em * size / pointsPerMm / 2 : cx + unit
-  const textY = stacked ? cy - 15 * unit : cy - (brand ? 3.2 * unit : 0) - 0.36 * size / pointsPerMm
-  commands.push('f', 'Q', 'BT')
-  if (brand) {
-    commands.push('0.14 0.34 0.82 rg', '/F1 ' + (10 * unit).toFixed(4) + ' Tf',
-      (1.6 * unit).toFixed(4) + ' Tc', '1 0 0 1 ' + pt(textX) + ' ' + pt(cy + 5.3 * unit) + ' Tm',
-      '(SORTLIST) Tj')
+  const available = stacked ? width - 4 * unit : Math.min(width / 2 - 4.5 * unit, 42 * unit)
+  const size = Math.min((stacked ? 12 : 23) * unit, available * pointsPerMm / em)
+  const textX = stacked ? cx - em * size / pointsPerMm / 2 : cx
+  const texts = [{ text: code, x: textX, y: cy + (stacked ? 12.7 : -1.5) * unit, size, bold: true }]
+  let rule
+  if (name) {
+    const { lines, size } = fitName(name, available * pointsPerMm, (stacked ? 4.2 : 11) * unit * pointsPerMm,
+      (stacked ? 8.5 : 13.5) * unit)
+    const middle = cy + (stacked ? 15.4 : 4.9) * unit
+    lines.forEach((text, i) => {
+      const offset = (i - (lines.length - 1) / 2) * 1.18 + 0.3
+      texts.push({ text, size, x: stacked ? cx - nameWidth(text) * size / pointsPerMm / 2 : textX,
+        y: middle + offset * size / pointsPerMm })
+    })
+  } else {
+    rule = { x: stacked ? cx - available / 2 : textX, y: cy + (stacked ? 16.8 : 9) * unit, width: available }
   }
-  commands.push('0.06 0.1 0.18 rg', '/F1 ' + size.toFixed(4) + ' Tf', '0 Tc',
-    '1 0 0 1 ' + pt(textX) + ' ' + pt(textY) + ' Tm', '(' + code + ') Tj', 'ET')
-  return commands.join('\n') + '\n'
+  const cut = layout.cutLines && { x: cx - width / 2, y: cy - height / 2, width, height }
+  return { cut, symbol: { x, y, scale, n, runs }, texts, rule }
 }
 
-// The first sheet may be partly used. Every subsequent sheet starts at slot 0.
-export function buildLabels(selection, layout = defaultFormat, skip = 0) {
+// Only the first sheet can start part-way through.
+function sheets(selection, layout, skip) {
   validateLayout(layout)
   const capacity = layout.columns * layout.rows
   if (!Number.isInteger(skip) || skip < 0 || skip >= capacity) {
@@ -106,21 +151,118 @@ export function buildLabels(selection, layout = defaultFormat, skip = 0) {
   }
   if (!Array.isArray(selection) || !selection.length) throw new Error('Keine Kisten ausgewählt.')
   const boxes = Array.from(selection, labelData)
+  const pages = []
+  for (let start = 0; start < boxes.length;) {
+    const first = start === 0 ? skip : 0
+    const page = boxes.slice(start, start + capacity - first)
+    pages.push(page.map((box, i) => label(box, first + i, layout)))
+    start += page.length
+  }
+  return pages
+}
+
+function svg(tag, attributes) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value)
+  return node
+}
+
+export function previewPages(selection, layout, skip) {
+  const { paperWidth, paperHeight } = layout
+  return sheets(selection, layout, skip).map((page, index) => {
+    const sheet = svg('svg', { class: 'print-page', viewBox: '0 0 ' + paperWidth + ' ' + paperHeight,
+      width: paperWidth + 'mm', height: paperHeight + 'mm', 'aria-label': 'Seite ' + (index + 1) })
+    for (const { cut, symbol, texts, rule } of page) {
+      if (cut) sheet.append(svg('rect', { ...cut, fill: 'none', stroke: '#adadad', 'stroke-width': 0.35 / pointsPerMm }))
+      const { x, y, scale, runs } = symbol
+      const d = runs.map(([col, row, width]) => 'M' + col + ' ' + row + 'h' + width + 'v1h-' + width + 'Z').join('')
+      sheet.append(svg('path', { d, fill: 'black', transform: 'translate(' + x + ' ' + y + ') scale(' + scale + ')' }))
+      for (const { text, x, y, size, bold } of texts) {
+        const node = svg('text', { x, y, 'font-size': size / pointsPerMm, 'font-family': 'Helvetica, Arial, sans-serif',
+          'font-weight': bold ? 700 : 400, fill: bold ? '#151d31' : '#525e73' })
+        node.textContent = text
+        sheet.append(node)
+      }
+      if (rule) sheet.append(svg('line', { x1: rule.x, x2: rule.x + rule.width, y1: rule.y, y2: rule.y,
+        stroke: '#616161', 'stroke-width': 0.6 / pointsPerMm }))
+    }
+    return sheet
+  })
+}
+
+// PDF strings use WinAnsi. Escape delimiters and high bytes to keep xref offsets accurate.
+const extended = '€_‚ƒ„…†‡ˆ‰Š‹Œ_Ž__‘’“”•–—˜™š›œ_žŸ'
+function pdfString(text) {
+  return text.replace(/[^ -~]|[()\\]/gu, ch => {
+    const index = extended.indexOf(ch)
+    const byte = index >= 0 ? index + 128 : ch.codePointAt(0)
+    return '\\' + byte.toString(8).padStart(3, '0')
+  })
+}
+
+// For scripts outside the PDF font, use the browser's fonts for this line only.
+function rasterText(text, x, y, size) {
+  const canvas = document.createElement('canvas')
+  const px = 96
+  const scale = size / px
+  const width = Math.ceil(nameWidth(text) * px)
+  canvas.width = width
+  canvas.height = px * 1.25
+  const ctx = canvas.getContext('2d')
+  ctx.font = px + 'px Helvetica, Arial, sans-serif'
+  ctx.fillText(text, 0, px, width)
+  const data = ctx.getImageData(0, 0, width, canvas.height).data
+  const stride = Math.ceil(width / 8)
+  const mask = new Uint8Array(stride * canvas.height)
+  for (let row = 0; row < canvas.height; row++) {
+    for (let col = 0; col < width; col++) {
+      if (data[(row * width + col) * 4 + 3] >= 100) mask[row * stride + (col >> 3)] |= 128 >> (col % 8)
+    }
+  }
+  return ['q', '0.32 0.37 0.45 rg',
+    [(width * scale).toFixed(4), 0, 0, (canvas.height * scale).toFixed(4), pt(x), (y - size / 4).toFixed(4), 'cm'].join(' '),
+    'BI /W ' + width + ' /H ' + canvas.height + ' /IM true /BPC 1 /D [1 0] /F /AHx ID',
+    Array.from(mask, b => b.toString(16).padStart(2, '0')).join('') + '>', 'EI', 'Q'].join('\n')
+}
+
+function pdfLabel({ cut, symbol, texts, rule }, paperHeight) {
+  const bottom = y => pt(paperHeight - y)
+  const { x, y, n, scale, runs } = symbol
+  const commands = ['q']
+  if (cut) commands.push('0.68 G', '0.35 w',
+    [pt(cut.x), bottom(cut.y + cut.height), pt(cut.width), pt(cut.height), 're S'].join(' '))
+  commands.push('0 g', [pt(scale), 0, 0, pt(scale), pt(x), bottom(y + scale * n), 'cm'].join(' '))
+  for (const [col, row, width] of runs) commands.push([col, n - row - 1, width, 1, 're'].join(' '))
+  commands.push('f', 'Q', 'q')
+  for (const { text, x, y, size, bold } of texts) {
+    if (Array.from(text).some(ch => ch.codePointAt(0) > 255 && !extended.includes(ch))) {
+      commands.push(rasterText(text, x, Number(bottom(y)), size))
+      continue
+    }
+    commands.push('BT', bold ? '0.08 0.11 0.19 rg' : '0.32 0.37 0.45 rg',
+      (bold ? '/F1 ' : '/F2 ') + size.toFixed(4) + ' Tf', '0 Tc',
+      '1 0 0 1 ' + pt(x) + ' ' + bottom(y) + ' Tm', '(' + pdfString(text) + ') Tj', 'ET')
+  }
+  if (rule) commands.push('0.38 G', '0.6 w',
+    [pt(rule.x), bottom(rule.y), 'm', pt(rule.x + rule.width), bottom(rule.y), 'l S'].join(' '))
+  commands.push('Q')
+  return commands.join('\n') + '\n'
+}
+
+export function buildLabels(selection, layout = defaultFormat, skip = 0) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>',
     '',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
   ]
   const pages = []
-  for (let start = 0; start < boxes.length;) {
+  for (const page of sheets(selection, layout, skip)) {
     const id = objects.length + 1
     pages.push(id + ' 0 R')
-    const first = start === 0 ? skip : 0
-    const page = boxes.slice(start, start + capacity - first)
-    const stream = page.map((box, i) => label(box, first + i, layout)).join('')
-    start += page.length
+    const stream = page.map(box => pdfLabel(box, layout.paperHeight)).join('')
     objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pt(layout.paperWidth) + ' ' + pt(layout.paperHeight) +
-      '] /Resources << /Font << /F1 3 0 R >> >> /Contents ' + (id + 1) + ' 0 R >>')
+      '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (id + 1) + ' 0 R >>')
     objects.push('<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream')
   }
   objects[1] = '<< /Type /Pages /Count ' + pages.length + ' /Kids [' + pages.join(' ') + '] >>'

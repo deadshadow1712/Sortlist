@@ -114,6 +114,7 @@ small{display:block;font-size:13px;color:var(--sub);line-height:1.4;font-weight:
 .sticker input{position:absolute;right:16px;top:16px;width:19px;height:19px;cursor:pointer}
 .sticker svg{width:82px}
 .sticker strong{font-size:22px}
+.sticker .write-line{width:110px;max-width:100%;height:1.4em;border-bottom:1px solid var(--sub)}
 
 body.locked{overflow:hidden}
 #sheet{border:0;padding:0;max-width:100%;width:min(510px,94%);max-height:90vh;max-height:90dvh;border-radius:22px;color:var(--ink);box-shadow:0 12px 64px #16244830;overscroll-behavior:contain}
@@ -387,4 +388,29 @@ body[aria-busy=true] #sheet form .primary,body[aria-busy=true] #confirm{cursor:p
  .label-step button{width:36px}
  #label-skip{width:44px}
  .label-offset,.label-format-line{flex-wrap:wrap}
+}
+
+/* Only the sheets enter the browser's print job. */
+body.previewing > :not(#print-preview){display:none!important}
+.preview-tools{position:sticky;top:0;z-index:1;background:white;border-bottom:1px solid var(--line)}
+.preview-tools .wrap{display:flex;align-items:center;gap:12px;padding:14px 0}
+.preview-title{flex:1;min-width:0;margin-left:12px}
+.preview-title h1{font-size:22px;letter-spacing:-.7px}
+.preview-title small{margin-top:2px}
+#print-preview>p{margin:14px var(--pad);text-align:center}
+@media screen{
+ .print-page{width:min(calc(100% - var(--pad)*2),820px);height:auto;margin:16px auto 28px;background:#fff;box-shadow:0 2px 12px #172e591a}
+}
+@media screen and (max-width:680px){
+ .preview-tools .wrap{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 0}
+ .preview-title{grid-row:1;grid-column:1/-1;margin:0}
+ .preview-title h1{font-size:19px;padding-right:88px}
+ #preview-back{position:absolute;right:var(--pad);top:10px}
+ .preview-tools .primary,.preview-tools .outline{font-size:13px;gap:5px;padding:0 6px}
+}
+@media print{
+ :root:has(body.previewing){background:white}
+ #print-preview>:not(.print-page){display:none}
+ .print-page{break-inside:avoid;print-color-adjust:exact}
+ .print-page+.print-page{break-before:page}
 }

@@ -36,7 +36,7 @@ test('Avery 3490 verteilt 25 Kisten auf zwei A4-Seiten mit lesbaren QR-Codes', a
   assert.match(pdf, /^%PDF-/)
   assert.equal(pdf.match(/\/MediaBox \[0 0 595\.2756 841\.8898\]/g)?.length, 2)
   const pages = [...pdf.matchAll(/^stream\n([\s\S]*?)endstream/gm)].map(m => m[1])
-  assert.deepEqual(pages.map(page => page.match(/\(SORTLIST\) Tj/g)?.length), [24, 1])
+  assert.deepEqual(pages.map(page => page.match(/\(K\d+\) Tj/g)?.length), [24, 1])
   const labels = [...pdf.matchAll(/ cm\n([\s\S]*?)\nf\nQ\n/g)]
   assert.deepEqual(labels.map(m => readQR(m[1])), ids.map(id => 'sortlist:v1:' + id))
 })
@@ -48,6 +48,53 @@ test('Das Etikett zeigt die Nummer am Lagerort, der QR-Code behält die Kisten-I
     assert.doesNotMatch(pdf, /\(K11\) Tj/)
     const [, path] = pdf.match(/ cm\n([\s\S]*?)\nf\nQ\n/)
     assert.equal(readQR(path), 'sortlist:v1:K11')
+  }
+})
+
+test('Eigener Name oder Schreiblinie unter der Nummer, unabhängig vom Inhalt', async () => {
+  const cases = ['Diverse Kabel', '', '  \t ', 'Freie Kiste', 'Kiste DK05']
+  const pdf = await buildLabels(cases.map((name, i) => ({
+    id: 'K0' + (i + 1), code: 'DK0' + (i + 1), name, items: [{name: 'Privat'}]
+  }))).text()
+  assert.doesNotMatch(pdf, /SORTLIST|Privat/)
+  const labels = pdf.split(/\nf\nQ\n/).slice(1)
+  assert.equal(labels.length, cases.length)
+  for (const [i, label] of labels.entries()) {
+    const [, x, y] = label.match(/1 0 0 1 ([\d.]+) ([\d.]+) Tm/)
+    assert.ok(label.includes('(DK0' + (i + 1) + ') Tj'))
+    const rule = label.match(/^([\d.]+) ([\d.]+) m ([\d.]+) ([\d.]+) l S$/m)
+    if (cases[i].trim()) {
+      assert.equal(rule, null)
+      const [, left, base, text] = label.match(/\/F2 [\d.]+ Tf\n0 Tc\n1 0 0 1 ([\d.]+) ([\d.]+) Tm\n\((.*)\) Tj/)
+      assert.equal(text, cases[i])
+      assert.equal(x, left)
+      assert.ok(+base < +y)
+    } else {
+      assert.doesNotMatch(label, /\/F2 [\d.]+ Tf/)
+      const [, left, base, right, end] = rule
+      assert.equal(left, x)
+      assert.equal(base, end)
+      assert.ok(+base < +y && mm(right - left) >= 28)
+    }
+  }
+})
+
+test('Umlaute und PDF-Sonderzeichen bleiben lesbar, lange Namen werden umbrochen', async () => {
+  const name = 'Zubeho\u0308r (weiß) \\ USB – 5 €'
+  const pdf = await buildLabels([{id: 'K07', code: 'DK01', name}]).text()
+  assert.doesNotMatch(pdf, /[^\x00-\x7f]/)
+  const lines = [...pdf.matchAll(/\((.*?)\) Tj/g)].slice(1).map(m => m[1])
+  assert.equal(lines.join(' '), 'Zubeh\\366r \\050wei\\337\\051 \\134 USB \\226 5 \\200')
+  assert.equal(pdf.indexOf('xref\n'), +pdf.match(/startxref\n(\d+)/)[1])
+  for (const layout of formats) {
+    const long = await buildLabels([{id: 'K07', code: 'DK01', name: 'W'.repeat(55)}], layout).text()
+    const rows = [...long.matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm\n\((W+)\) Tj/g)]
+    assert.equal(rows.map(r => r[3]).join(''), 'W'.repeat(55))
+    const size = mm(long.match(/\/F2 ([\d.]+) Tf/)[1])
+    for (const [, x, y, text] of rows) {
+      assert.ok(mm(x) >= layout.left && mm(x) + size * text.length * 0.944 <= layout.left + layout.width)
+      assert.ok(layout.paperHeight - mm(y) + size * 0.22 <= layout.top + layout.height)
+    }
   }
 })
 

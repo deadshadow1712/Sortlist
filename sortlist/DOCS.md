@@ -7,7 +7,7 @@
 1. Öffne eine der zehn leeren Kisten im Keller, etwa K02. Gib ihr unter **Bearbeiten** einen Namen und bei Bedarf ein Foto.
 2. Tippe auf **Gegenstand hinzufügen**. Lass die Stückzahl frei, wenn du keine Menge pflegen möchtest. Mit **+** und **−** passt du gezählte Bestände an.
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
-4. Unter **Etiketten** wählst du die Kisten für den PDF-Druck aus.
+4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.
 
 ## Kistennummern
 
@@ -19,9 +19,13 @@ Beim Verschieben erhält die Kiste die nächste Nummer am Zielort. Auch wenn du 
 
 ## Etiketten drucken
 
+Unter der Kistennummer steht der Name, den du der Kiste gegeben hast. Lässt du das Namensfeld leer, bekommst du eine Linie zum Beschriften mit dem Stift. Das gilt auch für Kisten mit Inhalt.
+
 1. Wähle unter **Druckformat** deine Vorlage oder Normalpapier. Avery Zweckform 3490 ist voreingestellt. Für eine einzelne Kiste kannst du über deren QR-Code **Einzeletikett vorbereiten** wählen.
 2. Tippe im Raster auf das erste freie Feld oder trage die Anzahl unter **Felder freilassen** ein. Sind die ersten fünf Felder belegt, gib **5** ein. Der Druck beginnt bei Feld **6** und läuft zeilenweise von links nach rechts. Weitere Seiten beginnen bei Feld 1.
-3. Prüfe unten die ausgewählten Kisten und wähle **PDF erstellen**. Drucke bei **100 %** in tatsächlicher Größe. Lege für einen Probedruck auf Normalpapier den Ausdruck und den Etikettenbogen übereinander.
+3. Öffne die **Druckvorschau**. Mit **Zurück** kannst du die Auswahl und das Startfeld ändern.
+4. Über **Drucken** wählst du den Drucker im Systemdialog. Wähle das passende Papier und **100 %** ohne Seitenanpassung. Für einen Probedruck auf Normalpapier kannst du Ausdruck und Etikettenbogen übereinanderlegen.
+5. Nur wenn du eine Datei brauchst, wähle **PDF speichern**. In der Vorschau wird nichts automatisch heruntergeladen.
 
 **Favoriten** – Die Etikettenbögen sind nach Artikelnummer sortiert. Wähle ein Druckformat und tippe rechts daneben auf den Stern. Das Format steht jetzt oben unter **Favoriten**. Ein erneuter Tipp auf den Stern verschiebt es zurück. Die Favoriten werden in diesem Browser gespeichert.
 
