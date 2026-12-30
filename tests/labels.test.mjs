@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildLabels, validateLayout } from '../sortlist/www/labels.js'
+import { scannedId } from '../sortlist/www/box-links.js'
 import { defaultFormat, formats } from '../sortlist/www/formats.js'
 import jsQR from '../sortlist/www/lib/jsQR.js'
 
@@ -39,6 +40,32 @@ test('Avery 3490 verteilt 25 Kisten auf zwei A4-Seiten mit lesbaren QR-Codes', a
   assert.deepEqual(pages.map(page => page.match(/\(K\d+\) Tj/g)?.length), [24, 1])
   const labels = [...pdf.matchAll(/ cm\n([\s\S]*?)\nf\nQ\n/g)]
   assert.deepEqual(labels.map(m => readQR(m[1])), ids.map(id => 'sortlist:v1:' + id))
+})
+
+test('App-Link öffnet die feste ID im eigenen Bestand, auch nach Umzug und Umbenennung', async () => {
+  for (const slug of ['5ce245ea_sortlist', '1c6fd3e8_sortlist', 'local_sortlist']) {
+    for (const code of ['DK01', 'MK02']) {
+      const pdf = await buildLabels([{id: 'K11', code, name: code + ' Kabel'}], defaultFormat, 0, slug).text()
+      const [, path] = pdf.match(/ cm\n([\s\S]*?)\nf\nQ\n/)
+      const payload = readQR(path)
+      assert.equal(payload, 'homeassistant://navigate/app/' + slug + '/box/K11')
+      assert.equal(scannedId(payload, slug), 'K11')
+      assert.equal(scannedId(payload, 'other_sortlist'), null)
+    }
+  }
+})
+
+test('Scanner akzeptiert alte Etiketten, verwirft fremde Links und ungültige Kennungen', () => {
+  const slug = '5ce245ea_sortlist'
+  const prefix = 'homeassistant://navigate/app/' + slug + '/box/'
+  assert.equal(scannedId('sortlist:v1:K12', slug), 'K12')
+  assert.equal(scannedId(prefix + 'K99999', slug), 'K99999')
+  for (const value of ['https://example.org/K01', 'K01', prefix + 'K1', prefix + 'K00',
+    prefix + 'K0001', prefix + 'K100000', prefix + 'DK01', prefix + 'K01?server=x',
+    prefix + 'K01/other', 'homeassistant://call_service/test', prefix + '../K01']) {
+    assert.equal(scannedId(value, slug), null)
+  }
+  assert.throws(() => buildLabels(['K01'], defaultFormat, 0, slug + '/extra'))
 })
 
 test('Das Etikett zeigt die Nummer am Lagerort, der QR-Code behält die Kisten-ID', async () => {
@@ -172,20 +199,21 @@ test('A4, A5 und A6 rahmen nur belegte Felder ein, auch nach einem Seitenwechsel
 test('Alle Vorlagen, schmale und kleine Etiketten lassen QR-Rand und Platz für die Kennung', async () => {
   const sizes = [...formats, ...[[16, 16], [16, 80], [25.6, 16], [100, 16]].map(([width, height]) =>
     ({ paperWidth: width, paperHeight: height, width, height, rows: 1, columns: 1, gapX: 0, gapY: 0, top: 0, left: 0 }))]
-  for (const layout of sizes) {
-    const pdf = await buildLabels(['K99999'], layout).text()
+  for (const layout of sizes) for (const slug of [null, '5ce245ea_sortlist']) {
+    const pdf = await buildLabels(['K99999'], layout, 0, slug).text()
     if (/^(Avery|HERMA)/.test(layout.name)) assert.doesNotMatch(pdf, / re S/)
     const [, step, x, y, path] = pdf.match(/([\d.]+) ([\d.]+) ([\d.]+) cm\n([\s\S]*?)\nf\nQ/)
     const [, font, tx, ty] = pdf.match(/\/F1 ([\d.]+) Tf\n0 Tc\n1 0 0 1 ([\d.]+) ([\d.]+) Tm\n\(K99999\) Tj/)
     const { left, top, paperHeight, width, height } = layout
     const bottom = paperHeight - top - height
-    const qrRight = mm(x) + 29 * mm(step) // 25 dark modules + 4 clear
+    const modules = 1 + Math.max(...[...path.matchAll(/^(\d+) (\d+) (\d+) 1 re$/gm)].map(run => +run[2]))
+    const qrRight = mm(x) + (modules + 4) * mm(step)
     assert.ok(mm(x) - 4 * mm(step) >= left && qrRight <= left + width)
-    assert.ok(mm(y) - 4 * mm(step) >= bottom && mm(y) + 29 * mm(step) <= bottom + height)
+    assert.ok(mm(y) - 4 * mm(step) >= bottom && mm(y) + (modules + 4) * mm(step) <= bottom + height)
     assert.ok(mm(tx) >= left && mm(tx) + 3.51 * mm(font) <= left + width)
     assert.ok(mm(ty) >= bottom && mm(ty) + 0.73 * mm(font) <= bottom + height)
     assert.ok(mm(tx) >= qrRight || mm(ty) + 0.73 * mm(font) <= mm(y) - 4 * mm(step))
-    assert.equal(readQR(path), 'sortlist:v1:K99999')
+    assert.equal(readQR(path), slug ? 'homeassistant://navigate/app/' + slug + '/box/K99999' : 'sortlist:v1:K99999')
   }
 })
 

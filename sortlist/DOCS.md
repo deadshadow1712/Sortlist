@@ -2,6 +2,14 @@
 
 **Woran erkenne ich die Test-App?** In **Sortlist Test** siehst du oben einen orangefarbenen Streifen mit der Versionsnummer. Die Test-App hat ein eigenes Inventar. Änderungen an Kisten, Stückzahlen und Fotos bleiben dort auch nach einem Update getrennt vom Bestand in **Sortlist**.
 
+Die Zahl in Klammern bezeichnet das Testpaket. Mehrere Testpakete können zur selben geplanten Version gehören. Für einen reinen Fehlerfix nach einer Veröffentlichung erhöhen wir die dritte Zahl, zum Beispiel von 0.4.0 auf 0.4.1.
+
+## Anmeldung und Zugriff
+
+Öffne Sortlist in Home Assistant. [Ingress](https://contributors.home-assistant.io/apps/guides/ingress/) prüft deine Anmeldung. Das Panel ist für Administratoren konfiguriert. Du brauchst kein weiteres Passwort. Alle mit Zugriff teilen sich denselben Bestand. Ein QR-Etikett allein gewährt keinen Zugriff.
+
+Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formulare. Ungespeicherte Eingaben gehen dabei verloren. Prüfe deine Anmeldung, öffne Sortlist erneut über Home Assistant und kontrolliere vor einer erneuten Änderung den Bestand. Bei einer reinen Verbindungsstörung bleibt die letzte Ansicht sichtbar.
+
 ## Erste Schritte
 
 1. Öffne eine der zehn leeren Kisten im Keller oder wähle **Neue Kiste** und einen Lagerort. Die Kistennummer wird automatisch vergeben. Den Namen kannst du auch später unter **Bearbeiten** eintragen oder wieder löschen. Der QR-Code bleibt gültig.
@@ -9,13 +17,63 @@
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.
 
+## Mehrere Kisten anlegen
+
+1. Wähle **Neue Kiste → Mehrere** und den Lagerort.
+2. Gib die Anzahl ein oder nutze **−** und **+**. Du kannst 2 bis 100 Kisten auf einmal anlegen. Ist zum Beispiel DK02 die nächste Nummer, zeigt die Vorschau bei zehn Kisten **DK02 – DK11**.
+3. Unter **Namen vergeben (optional)** kannst du einzelne Kisten benennen. Für jedes leere Namensfeld druckt Sortlist eine Schreiblinie. Namen und Fotos kannst du später ergänzen.
+4. Bestätige mit **10 Kisten anlegen**. Über **Etiketten vorbereiten** wählst du anschließend nur die gerade erstellten Kisten zum Drucken aus.
+
+Hat ein anderes Gerät die nächste Nummer inzwischen vergeben, legt Sortlist keine der Kisten an. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
+
+## Gegenstände finden
+
+Unter **Inhalte** (am Computer **Gegenstände**) siehst du alle Einträge. Tippe auf den Stern in der Liste oder in einer Kiste. Favoriten stehen in beiden Ansichten oben. Der Stern über der Liste blendet die übrigen Gegenstände aus. Diese Favoriten gelten für alle Geräte mit demselben Inventar.
+
+Beim Anlegen oder Bearbeiten kannst du unter **Kategorie** einen Vorschlag wählen oder einen eigenen Namen eingeben. Die Liste bietet alle verwendeten Kategorien sowie **Ohne Kategorie** an. Wähle **Kategorie**, um wieder alles zu sehen.
+
+Suche in den Kisten oder Gegenständen nach mehreren Begriffen in beliebiger Reihenfolge. Zum Beispiel findet „Netzwerkkabel blau“ auch ein LAN-Kabel mit der Notiz „blau“. Die Suche läuft lokal und kennt einige Synonyme, darunter Schraubendreher und Schraubenzieher.
+
+### Duplikate erkennen
+
+Wenn du einen neuen Gegenstand anlegst, prüft Sortlist die vollständige Bezeichnung in allen Kisten. „LAN-Kabel“ und „Netzwerkkabel“ gelten zum Beispiel als Treffer. Gelöschte Einträge bleiben außen vor.
+
+- Mit **Bestand erhöhen** wählst du einen Treffer und bestätigst die zusätzliche Menge. Die vorhandenen Angaben und das Foto bleiben erhalten. Bei Einträgen ohne Stückzahl oder mit 99.999 Stück entfällt diese Option.
+- Mit **Trotzdem neu anlegen** speicherst du einen eigenen Eintrag, etwa für ein gleichnamiges Kabel mit anderer Länge.
+
+## Papierkorb
+
+Nach dem Löschen kannst du den letzten Eintrag **zehn Sekunden** lang über **Rückgängig** zurückholen. Später öffnest du oben neben dem Zahnrad den **Papierkorb**. Er ist auf allen Geräten mit demselben Bestand verfügbar.
+
+- **Wiederherstellen** bringt den Gegenstand mit Stückzahl, Foto und allen Details in seine Kiste zurück. Du kannst auch leere Kisten und leere Lagerorte wiederherstellen. Der QR-Code einer wiederhergestellten Kiste bleibt gültig.
+- Fehlt die ursprüngliche Kiste oder der Lagerort, stelle zuerst das fehlende Ziel wieder her oder wähle ein anderes aus.
+- Das rote Papierkorbsymbol beim Eintrag löscht ihn nach Bestätigung sofort endgültig. Das kannst du nicht rückgängig machen.
+
+Sortlist löscht jeden Eintrag **30 Tage nach dem Verschieben** samt Foto und Vorschau aus der App. Den Termin siehst du beim Eintrag. Ist die App dann ausgeschaltet, bereinigt sie den Papierkorb beim nächsten Start. Frühere Home-Assistant-Sicherungen bleiben unverändert. Einzeln entfernte oder ersetzte Fotos gelangen nicht in den Papierkorb.
+
+## Kabelfinder
+
+1. Öffne beim Gegenstand **Anschlüsse und Kabellänge**. Trage beispielsweise USB-C, HDMI und 2,5 Meter ein. Auch eigene Anschlussnamen sind möglich.
+2. Tippe unter **Inhalte** auf **Kabelfinder** und wähle einen oder beide Anschlüsse. Die Reihenfolge spielt keine Rolle. Du kannst auch nur die Mindestlänge eingeben.
+3. Tippe auf **Kabel finden**. Bei einer Mindestlänge von 2 Metern erscheint das 2,5 Meter lange Kabel auch dann, wenn du HDMI zuerst gewählt hast. Über das × am Filter entfernst du nur den Kabelfilter.
+
+Der Kabelfinder nutzt die eingetragenen Anschlüsse und Längen. Bei einer Mindestlänge bleiben Kabel ohne Längenangabe ausgeblendet. Alte Notizen bleiben erhalten und über die Textsuche auffindbar.
+
 ## Kistennummern
 
 Sortlist nimmt die Anfangsbuchstaben des ersten und letzten Wortes im Lagerort. „Dominik Keller“ ergibt **DK01**, **DK02** und so weiter. Bei „Keller“ reicht **K**. Ist das Kürzel vergeben, ergänzt Sortlist einen Buchstaben, etwa **DKA**. Unter **Lagerorte** siehst du die Kürzel.
 
 Beim Verschieben erhält die Kiste die nächste Nummer am Zielort. Auch wenn du einen Lagerort umbenennst und sich sein Kürzel ändert, bekommen die zugehörigen Kisten neue Nummern. Vergebene Nummern bleiben reserviert.
 
-**Alte Etiketten funktionieren weiterhin.** Der QR-Code bleibt mit derselben Kiste verknüpft. Tippe bei manueller Eingabe die aktuelle Nummer ein. Drucke das Etikett bei Bedarf neu, damit der Text zur neuen Nummer passt.
+**Alte Etiketten funktionieren weiterhin mit dem Sortlist-Scanner.** Der QR-Code bleibt mit derselben Kiste verknüpft. Tippe bei manueller Eingabe die aktuelle Nummer ein. Drucke das Etikett bei Bedarf neu, damit der Text zur neuen Nummer passt.
+
+## Kiste mit dem Handy öffnen
+
+1. Öffne in Home Assistant das QR-Symbol einer Kiste am Computer. So kannst du den Code vor dem Drucken ausprobieren.
+2. Scanne den Code mit der Handykamera und tippe auf den Hinweis für Home Assistant. Die eingerichtete Home-Assistant-App öffnet die Kiste. Bei mehreren Servern wähle den mit deinem Bestand.
+3. Erscheint kein App-Link, nutze in Sortlist **Scannen**. Manche Kameras erkennen nur Webadressen. Auch ältere Etiketten und Codes aus der lokalen Vorschau ohne Home Assistant brauchen den Sortlist-Scanner. Für den Direktaufruf druckst du diese Etiketten einmal neu.
+
+**Sortlist Test und Sortlist haben getrennte Bestände.** Ein neuer Testcode öffnet die Test-App. Drucke dauerhafte Etiketten für den Hauptbestand in der Haupt-App, sobald sie den Direktaufruf unterstützt. Du brauchst Zugriff auf die jeweilige App. Im QR-Code stehen nur die App-Kennung und die feste Kisten-ID. Name, Inhalt, Serveradresse und Zugangsdaten bleiben außen vor.
 
 ## Etiketten drucken
 
@@ -55,6 +113,6 @@ Bei unterbrochener Verbindung kann eine Bestätigung fehlen, obwohl die Änderun
 
 Die App speichert Orte, Kisten, Gegenstände und Fotos in `/data/sortlist/inventory.sqlite3`. Sichere die App samt Daten über Home Assistant. Die separate Browser-Vorschau behält ihren eigenen Stand. Sortlist übernimmt daraus keine Beispieldaten oder lokalen Änderungen.
 
-Beim ersten Start mit Lagerortkürzeln erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
+Beim ersten Start mit 0.5.0 erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
 
 Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport.

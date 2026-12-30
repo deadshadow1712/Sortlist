@@ -1,11 +1,14 @@
 """HTTP API and same-origin web UI. The Supervisor authenticates ingress sessions."""
 
+import asyncio
 import base64
 import binascii
+import hashlib
 import io
 import re
 import sqlite3
 import unicodedata
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Annotated
 
@@ -17,12 +20,14 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import database as db
+from . import trash
 
 WWW = Path(__file__).with_name("www")
 SUPERVISOR = "172.30.32.2"
 MAX_BODY = 1024 * 1024
 MAX_ID = 2**53 - 1
 JPEG_PREFIX = "data:image/jpeg;base64,"
+ITEM_DETAILS = ("favorite", "category", "connector_a", "connector_b", "length_cm")
 
 
 class Form(BaseModel):
@@ -37,9 +42,18 @@ class PhotoForm(Form):
     img: str | Annotated[int, Field(ge=-1, le=-1)] | None = None
 
 
+BoxName = Annotated[str, Field(max_length=55)]
+
+
 class Box(PhotoForm):
-    name: str = Field(max_length=55)
+    name: BoxName
     loc: int = Field(ge=1, le=MAX_ID)
+
+
+class BoxBatch(Form):
+    loc: int = Field(ge=1, le=MAX_ID)
+    next_code: str = Field(pattern=r"^[A-Z]+[0-9]{2,}$", max_length=18)
+    names: list[BoxName] = Field(min_length=2, max_length=100)
 
 
 class Item(PhotoForm):
@@ -47,10 +61,24 @@ class Item(PhotoForm):
     name: str = Field(min_length=1, max_length=100)
     n: Annotated[int, Field(ge=0, le=99999)] | None
     note: str = Field(default="", max_length=200)
+    favorite: bool = False
+    category: str = Field(default="", max_length=45)
+    connector_a: str = Field(default="", max_length=40)
+    connector_b: str = Field(default="", max_length=40)
+    length_cm: Annotated[int, Field(ge=1, le=999999)] | None = None
+
+
+class Favorite(Form):
+    favorite: bool
 
 
 class Adjustment(Form):
     delta: int = Field(ge=-1, le=1)
+
+
+class Restore(Form):
+    box: str | None = None
+    loc: Annotated[int, Field(ge=1, le=MAX_ID)] | None = None
 
 
 def number(code):
@@ -123,22 +151,73 @@ def place_key(conn, name, exclude_id=None):
     return key
 
 
-def create_app(db_path: Path, *, ingress: bool = True):
-    db.initialize(db_path)
-    app = FastAPI(title="Sortlist", version="0.4.2", docs_url=None, redoc_url=None,
-                  openapi_url="/api/openapi.json", redirect_slashes=False)
+def insert_boxes(conn, loc, names, *, next_code=None, photo=None):
+    ensure_record(conn, "places", loc)
+    last = conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0]
+    if last + len(names) > 99999:
+        raise HTTPException(409, "Für diese Anzahl sind nicht mehr genug Kistennummern frei.")
+    ids = []
+    for name in names:
+        code = db.allocate_code(conn, loc)
+        # A stale preview rolls back the allocation along with the whole transaction.
+        if not ids and next_code is not None and code != next_code:
+            raise HTTPException(409, "Die nächste Kistennummer hat sich geändert. Bitte lade den Bestand neu.")
+        cursor = conn.execute("INSERT INTO boxes(name,place_id,photo,code) VALUES (?,?,?,?)",
+                              (name, loc, photo, code))
+        ids.append(db.box_code(cursor.lastrowid))
+    return ids
 
-    @app.middleware("http")
-    async def guard(request: Request, call_next):
+
+def browser_headers():
+    # The test build rewrites the module versions. Only the shipped import map
+    # may run inline, with the exact whitespace the browser sees.
+    html = (WWW / "index.html").read_text(encoding="utf-8")
+    imports, = re.findall(r'<script type="importmap">(.*?)</script>', html, re.DOTALL)
+    digest = base64.b64encode(hashlib.sha256(imports.encode()).digest()).decode()
+    return {
+        "Content-Security-Policy": (
+            "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; "
+            f"script-src 'self' 'sha256-{digest}'; style-src 'self'; font-src 'self'; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'none'"
+        ),
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    }
+
+
+def create_app(db_path: Path, *, ingress: bool = True):
+    headers = browser_headers()
+    db.initialize(db_path)
+    next_cleanup = trash.cleanup(db_path)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(trash.cleanup_loop(db_path, next_cleanup))
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    app = FastAPI(title="Sortlist", version="0.5.0", docs_url=None, redoc_url=None,
+                  openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
+
+    def reject_request(request: Request) -> Response | None:
         # Uvicorn runs with proxy_headers=False. Do not trust forwarded IP headers.
         allowed = {SUPERVISOR} if ingress else {"127.0.0.1", "::1"}
         if not request.client or request.client.host not in allowed:
             return Response(status_code=403)
         if not ingress and request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
             return Response(status_code=403)
+        # A sibling site is not the HA origin. Older clients may omit Fetch
+        # Metadata, so keep the JSON checks and do not enable CORS.
+        site = request.headers.get("sec-fetch-site")
+        if request.scope["path"].startswith("/api/") and site in {"same-site", "cross-site"}:
+            return Response(status_code=403)
         if request.method in {"POST", "PUT", "DELETE"}:
-            if request.headers.get("sec-fetch-site") == "cross-site":
-                return Response(status_code=403)
             mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
             if request.method != "DELETE" and mime != "application/json":
                 return JSONResponse({"detail": "JSON erwartet."}, status_code=415)
@@ -149,9 +228,16 @@ def create_app(db_path: Path, *, ingress: bool = True):
             if size and (len(size) > 10 or not size.isascii() or not size.isdigit()
                          or int(size) > MAX_BODY):
                 return JSONResponse({"detail": "Das Foto ist zu groß."}, status_code=413)
-        response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+        return None
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        response = reject_request(request)
+        if response is None:
+            response = await call_next(request)
+        response.headers.update(headers)
+        private = request.scope["path"].startswith("/api/") or response.status_code >= 400
+        response.headers["Cache-Control"] = "no-store" if private else "no-cache"
         return response
 
     @app.exception_handler(RequestValidationError)
@@ -222,19 +308,20 @@ def create_app(db_path: Path, *, ingress: bool = True):
                 raise HTTPException(409, "Ein Lagerort muss erhalten bleiben.")
             if conn.execute("SELECT 1 FROM boxes WHERE place_id=?", (place_id,)).fetchone():
                 raise HTTPException(409, "An diesem Ort stehen noch Kisten.")
-            conn.execute("DELETE FROM places WHERE id=?", (place_id,))
-            return db.result(conn, place_id)
+            return trash.archive(conn, "place", place_id)
 
     @app.post("/api/boxes")
     def add_box(box: Box):
         photo, _ = photo_bytes(box.img)
         with db.transaction(db_path, write=True) as conn:
-            ensure_record(conn, "places", box.loc)
-            if conn.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()[0] >= 99999:
-                raise HTTPException(409, "Alle fünfstelligen Kistennummern sind vergeben.")
-            cursor = conn.execute("INSERT INTO boxes(name,place_id,photo,code) VALUES (?,?,?,?)",
-                                  (box.name, box.loc, photo, db.allocate_code(conn, box.loc)))
-            return db.result(conn, db.box_code(cursor.lastrowid))
+            box_id, = insert_boxes(conn, box.loc, [box.name], photo=photo)
+            return db.result(conn, box_id)
+
+    @app.post("/api/boxes/batch")
+    def add_boxes(batch: BoxBatch):
+        with db.transaction(db_path, write=True) as conn:
+            ids = insert_boxes(conn, batch.loc, batch.names, next_code=batch.next_code)
+            return {"ids": ids, "inventory": db.changed_snapshot(conn)}
 
     @app.put("/api/boxes/{code}")
     def edit_box(code: str, box: Box, revision: Revision):
@@ -259,8 +346,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             ensure_record(conn, "boxes", key, revision)
             if conn.execute("SELECT 1 FROM items WHERE box_id=?", (key,)).fetchone():
                 raise HTTPException(409, "Die Kiste enthält noch Gegenstände.")
-            conn.execute("DELETE FROM boxes WHERE id=?", (key,))
-            return db.result(conn, code)
+            return trash.archive(conn, "box", key)
 
     @app.post("/api/items")
     def add_item(item: Item):
@@ -268,8 +354,12 @@ def create_app(db_path: Path, *, ingress: bool = True):
         photo, thumb = photo_bytes(item.img, thumbnail=True)
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "boxes", key)
-            cursor = conn.execute("INSERT INTO items(box_id,name,quantity,note) VALUES (?,?,?,?)",
-                                  (key, item.name, item.n, item.note))
+            cursor = conn.execute(
+                "INSERT INTO items(box_id, name, quantity, note, favorite, category, "
+                "connector_a, connector_b, length_cm) VALUES (?,?,?,?,?,?,?,?,?)",
+                (key, item.name, item.n, item.note, item.favorite, item.category,
+                 item.connector_a, item.connector_b, item.length_cm),
+            )
             if photo is not None:
                 save_item_photo(conn, cursor.lastrowid, photo, thumb)
             return db.result(conn, cursor.lastrowid)
@@ -281,18 +371,55 @@ def create_app(db_path: Path, *, ingress: bool = True):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
             ensure_record(conn, "boxes", key)
-            conn.execute("UPDATE items SET box_id=?, name=?, quantity=?, note=?, rev=rev+1 WHERE id=?",
-                         (key, item.name, item.n, item.note, item_id))
+            # Older clients omit these fields. An explicit null clears the length.
+            fields = [name for name in ITEM_DETAILS if name in item.model_fields_set]
+            extra = "".join(f", {name}=?" for name in fields)
+            conn.execute(
+                f"UPDATE items SET box_id=?, name=?, quantity=?, note=?, rev=rev+1{extra} WHERE id=?",
+                (key, item.name, item.n, item.note, *(getattr(item, name) for name in fields), item_id),
+            )
             if item.img is not None:
                 save_item_photo(conn, item_id, photo, thumb)
+            return db.result(conn, item_id)
+
+    @app.put("/api/items/{item_id}/favorite")
+    def set_favorite(item_id: int, change: Favorite, revision: Revision):
+        with db.transaction(db_path, write=True) as conn:
+            ensure_record(conn, "items", item_id, revision)
+            conn.execute("UPDATE items SET favorite=?, rev=rev+1 WHERE id=?", (change.favorite, item_id))
             return db.result(conn, item_id)
 
     @app.delete("/api/items/{item_id}")
     def delete_item(item_id: int, revision: Revision):
         with db.transaction(db_path, write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
-            conn.execute("DELETE FROM items WHERE id=?", (item_id,))
-            return db.result(conn, item_id)
+            return trash.archive(conn, "item", item_id)
+
+    @app.get("/api/trash")
+    def list_trash():
+        with db.transaction(db_path, write=True) as conn:
+            return trash.listing(conn)
+
+    @app.post("/api/trash/{trash_id}/restore")
+    def restore_entry(trash_id: int, target: Restore):
+        box = number(target.box) if target.box is not None else None
+        with db.transaction(db_path, write=True) as conn:
+            trash.purge(conn)
+            if 1 <= trash_id <= MAX_ID:
+                # Rollback also restores the archived row if the target is invalid.
+                row = conn.execute("DELETE FROM trash WHERE id=? RETURNING *", (trash_id,)).fetchone()
+                if row:
+                    return trash.restore(conn, row, box, target.loc)
+        # Commit expiry cleanup even if the requested entry just expired.
+        raise HTTPException(404, "Dieser Eintrag ist nicht mehr im Papierkorb.")
+
+    @app.delete("/api/trash/{trash_id}")
+    def delete_permanently(trash_id: int):
+        with db.transaction(db_path, write=True) as conn:
+            trash.purge(conn)
+            if 1 <= trash_id <= MAX_ID and conn.execute("DELETE FROM trash WHERE id=?", (trash_id,)).rowcount:
+                return {"id": trash_id, "inventory": db.snapshot(conn)}
+        raise HTTPException(404, "Dieser Eintrag ist nicht mehr im Papierkorb.")
 
     @app.post("/api/items/{item_id}/adjust")
     def adjust_item(item_id: int, change: Adjustment):

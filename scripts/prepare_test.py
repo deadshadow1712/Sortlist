@@ -59,13 +59,12 @@ def prepare(out: Path, build_number: int):
     shutil.copyfile(ASSETS / "mark.svg", app / "www/assets/mark.svg")
     index = app / "www/index.html"
     banner = (
-        '<div style="background:#ffead3;color:#8b3006;text-align:center;'
-        'font-size:13px;font-weight:650;padding:5px 8px">'
+        '<div class="test-banner">'
         f'Sortlist Test · Eigener Bestand · {base} ({build_number})</div>'
     )
     html = replace(index.read_text("utf-8"), r"<body>", "<body>\n  " + banner)
     # Keep the banner and the UI in sync even if an older asset is still cached.
-    for asset in ("app.js", "style.css", "label-print.js", "labels.js", "formats.js"):
+    for asset in ("app.js", "api.js", "box-links.js", "trash.js", "style.css", "label-print.js", "labels.js", "formats.js", "search.js"):
         html = replace(html, re.escape(f'"./{asset}?v={base}"'), f'"./{asset}?v={version}"')
     index.write_text(html, "utf-8")
 

@@ -32,7 +32,7 @@ function loadPaper() {
 }
 
 // A partly used sheet belongs to this print job, not the saved preferences.
-export function createPrintOptions({icon, modal, close}) {
+export function createPrintOptions({icon, modal, close, getAppSlug}) {
   let {current, saved, favorites} = loadPaper()
   let skip = 0
   let root, boxes, previewButton
@@ -244,7 +244,8 @@ export function createPrintOptions({icon, modal, close}) {
 
   function preview() {
     if (previewButton.disabled || document.getElementById('print-preview')) return
-    const pages = previewPages(boxes, current, skip)
+    const slug = getAppSlug()
+    const pages = previewPages(boxes, current, skip, slug)
     const view = document.createElement('main')
     view.id = 'print-preview'
     view.innerHTML = `<header class="preview-tools"><div class="wrap">
@@ -291,7 +292,7 @@ export function createPrintOptions({icon, modal, close}) {
       try {
         const name = current.id === 'custom' ? 'Eigenes-Format' : current.id
         const link = document.createElement('a')
-        const url = URL.createObjectURL(buildLabels(boxes, current, skip))
+        const url = URL.createObjectURL(buildLabels(boxes, current, skip, slug))
         link.href = url
         link.download = 'Sortlist-' + name + '-' + (boxes.length === 1 ? boxes[0].code : 'Kisten') + '.pdf'
         view.append(link)
