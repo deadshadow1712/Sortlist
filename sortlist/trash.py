@@ -125,7 +125,8 @@ def restore(conn, row, box, loc):
         if not place:
             raise HTTPException(409, "Der Lagerort fehlt. Stelle ihn wieder her oder wähle einen anderen.")
         code = row["code"]
-        if target != row["parent_id"] or place["prefix"] != row["prefix"]:
+        if (target != row["parent_id"] or place["prefix"] != row["prefix"] or
+                conn.execute("SELECT 1 FROM boxes WHERE code=?", (code,)).fetchone()):
             code = db.allocate_code(conn, target)
         conn.execute("INSERT INTO boxes(id, name, rev, place_id, code, photo) VALUES (?,?,?,?,?,?)",
                      (key, name, rev, target, code, row["photo"]))

@@ -144,28 +144,37 @@ def assign_prefix(conn, place_id, name):
     return prefix
 
 
+def free_codes(prefix, used):
+    """Only live labels reserve a number. The permanent QR ID is independent."""
+    for number in count(1):
+        code = f"{prefix}{number:02d}"
+        if code not in used:
+            yield code
+
+
+def place_codes(conn, place_id):
+    # Writers take BEGIN IMMEDIATE before reading these values. The legacy
+    # number_series table still backs the prefix FK, but its counter can have gaps.
+    prefix = conn.execute("SELECT prefix FROM places WHERE id=?", (place_id,)).fetchone()[0]
+    used = {row[0] for row in conn.execute("SELECT code FROM boxes WHERE place_id=?", (place_id,))}
+    return prefix, used
+
+
 def allocate_code(conn, place_id):
-    # All callers hold the write lock. Counters survive moves and deletions.
-    prefix, number = conn.execute("""
-        UPDATE number_series SET last=last+1
-        WHERE prefix=(SELECT prefix FROM places WHERE id=?) RETURNING prefix, last
-    """, (place_id,)).fetchone()
-    return f"{prefix}{number:02d}"
+    return next(free_codes(*place_codes(conn, place_id)))
 
 
 def renumber(conn, place_id):
     rows = conn.execute("SELECT id FROM boxes WHERE place_id=? ORDER BY length(code),code,id",
                         (place_id,)).fetchall()
+    codes = free_codes(*place_codes(conn, place_id))
     for row in rows:
-        conn.execute("UPDATE boxes SET code=? WHERE id=?", (allocate_code(conn, place_id), row["id"]))
+        conn.execute("UPDATE boxes SET code=? WHERE id=?", (next(codes), row["id"]))
 
 
 def snapshot(conn):
     """The version and all rows come from the same SQLite snapshot."""
-    places = [dict(row) for row in conn.execute("""
-        SELECT id, name, rev, prefix, printf('%s%02d', prefix, last+1) AS next_code
-        FROM places JOIN number_series USING (prefix) ORDER BY id
-    """)]
+    places = [dict(row) for row in conn.execute("SELECT id, name, rev, prefix FROM places ORDER BY id")]
     boxes = {}
     for row in conn.execute(
         "SELECT id, code, name, place_id, photo IS NOT NULL AS has_photo, rev FROM boxes ORDER BY id"
@@ -176,6 +185,9 @@ def snapshot(conn):
             "id": box_id, "code": row["code"], "name": row["name"], "loc": row["place_id"], "rev": row["rev"],
             "img": photo_url if row["has_photo"] else -1, "items": [],
         }
+    used = {box["code"] for box in boxes.values()}
+    for place in places:
+        place["next_code"] = next(free_codes(place["prefix"], used))
     for row in conn.execute("""
         SELECT i.id, i.box_id, i.name, i.quantity, i.note, i.rev, p.id AS photo_id,
                i.favorite, i.category, i.connector_a, i.connector_b, i.length_cm

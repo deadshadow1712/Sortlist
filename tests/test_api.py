@@ -121,7 +121,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(fresh.json(), updated)
         self.assertGreater(updated["version"], initial["version"])
 
-    def test_reopening_keeps_changes_and_never_recycles_printed_ids(self):
+    def test_reopening_reuses_deleted_number_but_never_the_qr_id(self):
         _, state = self.write("POST", "items", ITEM)
         last = find(state["boxes"], "K10")
         _, saved = self.write("DELETE", "boxes/K10", record=last)
@@ -130,7 +130,41 @@ class InventoryTests(unittest.TestCase):
             response = reopened.post("/api/boxes", json={"name": "Video", "loc": 1})
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["id"], "K11")
-            self.assertEqual(find(response.json()["inventory"]["boxes"], "K11")["code"], "K11")
+            self.assertEqual(find(response.json()["inventory"]["boxes"], "K11")["code"], "K10")
+
+    def test_explicit_code_must_be_free_canonical_and_match_the_place(self):
+        loc, _ = self.write("POST", "places", {"name": "Dominik Keller"})
+        data = {"loc": loc, "name": "", "code": "DK07"}
+        key, state = self.write("POST", "boxes", data)
+        box = find(state["boxes"], key)
+        self.assertEqual(box["code"], "DK07")
+        self.assertEqual(find(state["places"], loc)["next_code"], "DK01")
+        for code in ("DK00", "DK7", "DK007", "DK100000", "DK-1", 7):
+            self.write("POST", "boxes", {**data, "code": code}, status=422)
+        for code in ("DK07", "DKA07", "K11"):
+            self.write("POST", "boxes", {**data, "code": code}, status=409)
+        self.write("PUT", f"boxes/{key}", {**data, "code": "DK01"}, box, status=422)
+        self.assertEqual(self.read(), state)
+        key, state = self.write("POST", "boxes", {**data, "code": "DK99999"})
+        self.assertEqual(find(state["boxes"], key)["code"], "DK99999")
+        self.assertEqual(find(state["places"], loc)["next_code"], "DK01")
+
+    def test_batch_fills_gaps_in_order_and_checks_the_entire_preview(self):
+        _, state = self.write("PUT", "places/1", {"name": "Dominik Keller"}, find(self.read()["places"], 1))
+        for key in ("K02", "K04"):
+            _, state = self.write("DELETE", f"boxes/{key}", record=find(state["boxes"], key))
+        self.assertEqual(find(state["places"], 1)["next_code"], "DK02")
+        batch = {"loc": 1, "next_code": "DK02", "names": ["USB", "HDMI"]}
+        # A second device freed DK04 after the first device previewed DK02 and DK11.
+        self.write("POST", "boxes/batch", {**batch, "codes": ["DK02", "DK11"]}, status=409)
+        self.assertEqual(self.read(), state)
+        result = self.client.post("/api/boxes/batch", json={**batch, "codes": ["DK02", "DK04"]})
+        self.assertEqual(result.status_code, 200, result.text)
+        saved = result.json()
+        boxes = [find(saved["inventory"]["boxes"], key) for key in saved["ids"]]
+        self.assertEqual([(b["id"], b["code"], b["name"]) for b in boxes],
+                         [("K11", "DK02", "USB"), ("K12", "DK04", "HDMI")])
+        self.assertEqual(find(saved["inventory"]["places"], 1)["next_code"], "DK11")
 
     def test_unnamed_boxes_get_distinct_numbers_and_can_be_named_later(self):
         loc, _ = self.write("POST", "places", {"name": "Dominik Keller"})
@@ -222,7 +256,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(self.client.get(moved["img"]).content, photo.content)
         _, state = self.write("PUT", f"boxes/{key}", {**props, "name": "HDMI"}, moved)
         self.assertEqual(find(state["boxes"], key)["code"], "MK02")
-        self.assertEqual(find(state["places"], source)["next_code"], "DK02")
+        self.assertEqual(find(state["places"], source)["next_code"], "DK01")
         self.assertEqual(find(state["places"], target)["next_code"], "MK03")
         with TestClient(create_app(self.path), client=SUPERVISOR) as reopened:
             self.assertEqual(self.read(reopened), state)
@@ -241,7 +275,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(find(state["boxes"], one)["code"], "DB01")
         self.assertEqual(find(state["boxes"], two)["code"], prefix + "01")
 
-    def test_concurrent_boxes_get_different_numbers_and_do_not_reuse_deleted_codes(self):
+    def test_concurrent_boxes_get_different_numbers_and_reuse_freed_codes(self):
         loc, _ = self.write("POST", "places", {"name": "Über dem Büro"})
         start = Barrier(2, timeout=10)
 
@@ -258,7 +292,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual([first["code"], last["code"]], ["UB01", "UB02"])
         self.write("DELETE", "boxes/" + last["id"], record=last)
         key, state = self.write("POST", "boxes", {"name": "LAN", "loc": loc})
-        self.assertEqual(find(state["boxes"], key)["code"], "UB03")
+        self.assertNotEqual(key, last["id"])
+        self.assertEqual(find(state["boxes"], key)["code"], "UB02")
 
     def test_move_and_remove_records_without_orphans(self):
         loc, state = self.write("POST", "places", {"name": "Büro"})
@@ -416,7 +451,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual((migrated["version"], migrated["last"], len(migrated["boxes"])), (12, 10, 9))
             box = find(migrated["boxes"], "K01")
             self.assertEqual(box["code"], "K01")
-            self.assertEqual(find(migrated["places"], 1)["next_code"], "K11")
+            self.assertEqual(find(migrated["places"], 1)["next_code"], "K10")
             self.assertEqual((box["name"], box["loc"]), ("Kabel", 1))
             self.assertEqual(client.get(box["img"]).content, box_photo)
             item = item_in(migrated, "K01", 7)
@@ -475,7 +510,7 @@ class InventoryTests(unittest.TestCase):
         with TestClient(create_app(path), client=SUPERVISOR) as client:
             state = self.read(client)
             self.assertEqual(find(state["boxes"], "K01")["code"], "DK01")
-            self.assertEqual(find(state["places"], 1)["next_code"], "DK16")
+            self.assertEqual(find(state["places"], 1)["next_code"], "DK11")
             item = item_in(state, "K01", 7)
             self.assertEqual({field: item[field] for field in EMPTY_DETAILS}, EMPTY_DETAILS)
             self.assertEqual((item["rev"], item["n"], item["note"]), (4, None, "2 m"))

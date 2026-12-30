@@ -327,12 +327,11 @@ class LocationLabels(LabelBrowser):
         self.assertNotIn(b"Freie Kiste", mixed)
         self.assertNotIn(b"SORTLIST", mixed)
 
-        # A visible Keller number can equal a different box's internal QR ID.
-        for place, name in [(2, "Audio"), (1, "Video")]:
-            response = page.request.post(self.url + "api/boxes", data={"loc": place, "name": name})
-            self.assertTrue(response.ok)
+        # K01 is free again, but the original QR must still open the moved box.
+        response = page.request.post(self.url + "api/boxes", data={"loc": 1, "name": "Video"})
+        self.assertTrue(response.ok)
         page.reload()
-        for entry, expected in [("K11", "Kiste K11"), ("sortlist:v1:K11", "Kiste DK02")]:
+        for entry, expected in [("K01", "Kiste K01"), ("sortlist:v1:K01", "Kiste DK01")]:
             scan.click()
             page.locator("#manual input").fill(entry)
             page.locator("#manual button").click()
@@ -371,6 +370,47 @@ class OptionalBoxName(LabelBrowser):
             page.locator('#sheet [data-action="editbox"]').click()
             page.locator('#boxform input[name="name"]').fill(name)
             self.assertEqual(save_and_preview(name.strip()), qr)
+
+
+class BoxNumbers(LabelBrowser):
+    def test_phone_picks_a_number_then_fills_gaps_in_print_order(self):
+        page = self.open_labels(mobile=True)
+        place = page.request.post(self.url + "api/places", data={"name": "Dominik Keller"}).json()["id"]
+        self.assertTrue(page.request.post(self.url + "api/boxes", data={"loc": place, "name": "Audio"}).ok)
+        page.reload()
+        create = page.get_by_role("button", name="Neue Kiste")
+        form = page.locator("#boxform")
+        number = form.get_by_label("Kistennummer")
+        save = form.locator("button[type=submit]")
+        create.tap()
+        expect(form.locator("#box-prefix")).to_have_text("K")
+        expect(number).to_have_value("11")
+        form.locator("select").select_option(label="Dominik Keller")
+        expect(form.locator("#box-prefix")).to_have_text("DK")
+        expect(number).to_have_value("02")
+        for invalid in ("", "0", "1"):
+            number.fill(invalid)
+            expect(save).to_be_disabled()
+        expect(form.locator(".number-preview")).to_contain_text("DK01")
+        number.fill("3")
+        self.assertTrue(form.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        save.tap()
+        expect(page.locator("#sheet h2")).to_have_text("Kiste DK03")
+        page.locator('#sheet [data-action="close"]').tap()
+
+        create.tap()
+        form.locator("select").select_option(label="Dominik Keller")
+        expect(number).to_have_value("02")
+        form.get_by_role("button", name="Mehrere").tap()
+        expect(form.locator(".box-range")).to_have_text("DK02, DK04")
+        form.locator("summary").tap()
+        form.get_by_label("DK02").fill("USB")
+        form.get_by_label("DK04").fill("Video")
+        save.tap()
+        expect(page.locator(".batch-created strong")).to_have_text("DK02, DK04")
+        page.get_by_role("button", name="Etiketten vorbereiten").tap()
+        self.preview_button.tap()
+        expect(self.sheets.locator("text")).to_have_text(["DK02", "USB", "DK04", "Video"])
 
 
 class BatchBoxes(LabelBrowser):
@@ -429,9 +469,10 @@ class BatchBoxes(LabelBrowser):
         form.get_by_role("button", name="Mehrere").click()
         amount.fill("2")
         expect(form.locator(".box-range")).to_have_text("K11 – K12")
-        other = page.request.post(self.url + "api/boxes", data={"loc": 1, "name": "Audio"}).json()
+        # A second device takes only the second number. The first is still free.
+        other = page.request.post(self.url + "api/boxes", data={"loc": 1, "code": "K12", "name": "Audio"}).json()
         save.click()
         expect(page.locator("#error")).to_contain_text("Kistennummer")
         self.assertEqual(page.request.get(self.url + "api/inventory").json(), other["inventory"])
         page.locator("#reload-entry").click()
-        expect(page.get_by_role("button", name="K11 Audio öffnen")).to_be_visible()
+        expect(page.get_by_role("button", name="K12 Audio öffnen")).to_be_visible()

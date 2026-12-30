@@ -1,4 +1,4 @@
-# Sortlist-API · 0.5.0
+# Sortlist-API · 0.5.1
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
@@ -10,7 +10,7 @@ Im Home-Assistant-Betrieb nimmt Sortlist nur Verbindungen vom Supervisor an. Der
 
 - `boxes[].id` ist die feste Kennung für API-Aufrufe und QR-Codes, etwa `K11`. In Home Assistant lautet der [App-Link](https://companion.home-assistant.io/docs/integrations/url-handler/) `homeassistant://navigate/app/<slug>/box/K11`. Sortlist liest den Slug aus dem aktuellen Home-Assistant-Panel. Der eingebaute Scanner akzeptiert Links zur eigenen App und das bisherige Format `sortlist:v1:K11`.
 - `boxes[].code` ist die sichtbare Nummer für die Oberfläche, die manuelle Eingabe und das Etikett, z. B. `DK01`. Sie kann sich beim Verschieben oder Umbenennen eines Lagerorts ändern.
-- `places[].prefix` und `places[].next_code` liefern Kürzel und Nummernvorschau. Der Server vergibt die Nummer beim Speichern. Bei gleichzeitigen Änderungen gilt die Nummer im zurückgegebenen Bestand.
+- `places[].prefix` und `places[].next_code` liefern das Kürzel und die kleinste freie Nummer. Nur aktive Kisten belegen eine Nummer. Der Papierkorb reserviert keine Nummern.
 
 ## Änderungen
 
@@ -19,8 +19,8 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` (bei mehreren Kisten `ids`
 | Aktion | Pfad | Beispiel für den JSON-Inhalt |
 | --- | --- | --- |
 | Lagerort anlegen | `POST ./api/places` | `{"name":"Büro"}` |
-| Kiste anlegen | `POST ./api/boxes` | `{"name":"USB-Kabel","loc":1}` |
-| Mehrere Kisten anlegen | `POST ./api/boxes/batch` | `{"loc":1,"next_code":"K11","names":["","USB-Kabel",""]}` |
+| Kiste anlegen | `POST ./api/boxes` | `{"name":"USB-Kabel","loc":1,"code":"K15"}` |
+| Mehrere Kisten anlegen | `POST ./api/boxes/batch` | `{"loc":1,"next_code":"K11","codes":["K11","K13"],"names":["","USB-Kabel"]}` |
 | Gegenstand anlegen | `POST ./api/items` | `{"box":"K02","name":"HDMI-Kabel","n":3,"note":"2 m"}` |
 | Favorit setzen oder entfernen | `PUT ./api/items/1/favorite` | `{"favorite":true}` oder `{"favorite":false}` |
 | Stückzahl anpassen | `POST ./api/items/1/adjust` | `{"delta":-1}` |
@@ -29,6 +29,7 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` (bei mehreren Kisten `ids`
 
 `PUT` und `DELETE` funktionieren auch für `places/{id}` und `boxes/{code}`. Sende bei beiden Methoden den Wert `rev` des jeweiligen Eintrags als Header in Anführungszeichen, beispielsweise `If-Match: "1"`. Die Versionsnummer des gesamten Inventars dient nur zum Aktualisieren der Ansicht.
 
+- Beim Anlegen einer einzelnen Kiste ist `code` optional. Ohne Angabe vergibt der Server die kleinste freie Nummer. Ein Wunschcode besteht aus dem Kürzel des Lagerorts und einer Zahl von 1 bis 99999 mit mindestens zwei Stellen, z. B. `DK07`. Ein fremdes Kürzel oder eine belegte Nummer führt zu HTTP 409.
 - Bei Kisten ist `"name": ""` erlaubt. Die Kiste erhält auch ohne Namen eine Nummer und eine feste ID.
 - `box` und der Pfadparameter in `boxes/{code}` verwenden immer die feste Kisten-ID wie `K02`. `loc` ist die numerische ID des Lagerorts.
 - `n` ist eine ganze Zahl von 0 bis 99999 oder `null` für einen Eintrag ohne Mengenzählung. Der Endpunkt `adjust` erlaubt nur +1 oder −1 und addiert direkt zum letzten gespeicherten Wert.
@@ -36,6 +37,8 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` (bei mehreren Kisten `ids`
 ## Mehrere Kisten anlegen
 
 Übernimm für `loc` und `next_code` die ID und die nächste Nummer des gewählten Lagerorts aus `places`. Jeder Eintrag in `names` steht für eine Kiste. Erlaubt sind 2 bis 100 Einträge mit jeweils höchstens 55 Zeichen. Ein leerer Text lässt den Namen frei. Fotos kannst du später einzeln ergänzen.
+
+Sortlist vergibt in aufsteigender Reihenfolge die niedrigsten freien Nummern. Sende die vollständige Vorschau als `codes`, um auch Änderungen an späteren Lücken zu erkennen. Weicht die Liste beim Speichern ab, antwortet der Server mit HTTP 409. Bei älteren Anfragen ohne `codes` prüft er nur `next_code`.
 
 Der Server speichert alle Kisten gemeinsam und erhöht die Bestandsversion einmal. `ids` enthält die festen Kisten-IDs in der Reihenfolge von `names`. Hat sich die nächste Nummer seit der Vorschau geändert oder reichen die freien IDs nicht aus, liefert die API HTTP 409. Es wird keine Kiste angelegt. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
 
@@ -76,7 +79,7 @@ Ein erfolgreiches `DELETE` für einen Gegenstand, eine leere Kiste oder einen le
 
 Jeder Eintrag liefert seine Papierkorb-ID als `id`, seinen Typ als `kind` (`item`, `box` oder `place`), Angaben zum ursprünglichen Ziel, `deleted_at` und `expires_at`. Zeitangaben sind Unix-Zeitstempel in Sekunden. Fotos und Vorschaubilder sind in der Liste nicht enthalten.
 
-Beide Schreibaktionen im Papierkorb benötigen nur die eindeutige Papierkorb-ID, keinen `If-Match`-Header. Sie liefern `id` und `inventory`. Die Wiederherstellung erhält die ursprüngliche Inventar-ID und erhöht die Revision. Fehlt das Ziel oder ist der Name eines Lagerorts belegt, bleibt der Eintrag bei HTTP 409 im Papierkorb. Ab genau 30 Tagen sowie nach erfolgreicher Wiederherstellung oder endgültiger Löschung ist die Papierkorb-ID ungültig (HTTP 404).
+Beide Schreibaktionen im Papierkorb benötigen nur die eindeutige Papierkorb-ID, keinen `If-Match`-Header. Sie liefern `id` und `inventory`. Die Wiederherstellung erhält die ursprüngliche Inventar-ID und erhöht die Revision. Ist die alte Kistennummer wieder belegt, erhält die Kiste die kleinste freie Nummer am Zielort. Fehlt das Ziel oder ist der Name eines Lagerorts belegt, bleibt der Eintrag bei HTTP 409 im Papierkorb. Ab genau 30 Tagen sowie nach erfolgreicher Wiederherstellung oder endgültiger Löschung ist die Papierkorb-ID ungültig (HTTP 404).
 
 ## Fehler behandeln
 
