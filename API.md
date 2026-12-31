@@ -97,3 +97,20 @@ Beide Schreibaktionen im Papierkorb benötigen nur die eindeutige Papierkorb-ID,
 Bei 404 fehlt der Datensatz. Bei 409 widerspricht die Änderung dem Bestand, etwa beim Löschen einer befüllten Kiste. 428 bedeutet, dass `If-Match` fehlt. 412 meldet eine veraltete Bearbeitung. Lies den Bestand dann erneut und prüfe die Änderungen vor dem nächsten Speichern. 422 kennzeichnet ungültige Eingaben.
 
 Bei abgebrochener Verbindung können Änderungen bereits gespeichert sein. Wiederhole eine Mengenänderung oder Neuanlage erst nach Prüfung des aktuellen Bestands.
+
+## Sortlist CSV v1
+
+Das [feste CSV-Format](CSV.md) ist unabhängig von der App-Version. Die folgenden CSV-Anfragen nutzen dieselben Zugriffskontrollen wie der Bestand.
+
+- `GET ./api/csv` liefert die aktive Ansicht als UTF-8-Datei mit BOM und Semikolon.
+- `POST ./api/csv/preview` erwartet die unveränderten Dateibytes mit `Content-Type: text/csv` und höchstens 8 MiB. Es prüft die Einfuhr in einer zurückgerollten Transaktion. `places`, `boxes` und `items` zählen neue Einträge. `skipped` zählt bereits vorhandene Einträge. `starter` kennzeichnet den Ersatz des unberührten Startbestands.
+- `POST ./api/csv/import` erwartet dieselbe Datei und die `version` der Vorschau im Header `If-Match`, z. B. `"42"`. Der Server prüft erneut und liefert zusätzlich `inventory`. Veraltete Vorschauen führen zu HTTP 412. Ein Konflikt bricht den ganzen Import ab.
+
+## Hauptbestand im Test
+
+Nur das generierte Paket aus `ha-test` aktiviert zusätzlich `./mirror/api/`. Dieser Bereich verwendet eine separate Arbeitsansicht und dieselben Bearbeitungsrouten. `./api/` bleibt für den bisherigen eigenen Bestand reserviert. Die Testansicht sendet ausschließlich GET-Anfragen an die Haupt-App. Ihr Browser ermittelt die Adresse über Home Assistant für den festen Sortlist-Slug. Bilder werden anhand geprüfter IDs im Browser geladen. Der Testserver erhält keine Ingress-Adresse und startet keine ausgehende Verbindung.
+
+- `POST ./mirror/api/source` nimmt den aktuellen JSON-Bestand der Haupt-App ohne Bilddaten an, maximal 8 MiB. Die Antwort enthält den zusammengesetzten Bestand samt `source_version`. Ohne geladene Quelle liefern die Bearbeitungsrouten HTTP 428. Veraltete Quellen werden abgelehnt. Nach erfolgreicher Übernahme prüft die Oberfläche beide Bestandsversionen mit ETags.
+- `GET ./mirror/api/csv/source` exportiert die unveränderte Quelle. `GET ./mirror/api/csv` exportiert die Testansicht. Die CSV-Schreibrouten verändern nur Testdaten.
+- `POST ./mirror/api/reset` mit `{}` und der Version der Testansicht als `If-Match` verwirft alle Teständerungen am eingeblendeten Bestand inklusive Test-Papierkorb. Bei einer älteren Quellversion erlaubt `POST ./mirror/api/reconnect` nach Bestätigung eine neue Zuordnung. Body ist die ältere Quelle, `If-Match` enthält den in `X-Sortlist-Reconnect` gemeldeten Teststand. Die bisherigen Kennungen werden nicht erneut vergeben.
+- Ein Testetikett verwendet für die Ansicht mit Hauptbestand den Pfad `/test-box/K01`. Der eigene Testbestand und Sortlist behalten `/box/K01`. Teständerungen gelangen auch beim Veröffentlichen des Codes nicht in die Haupt-App.

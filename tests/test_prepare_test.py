@@ -29,7 +29,9 @@ class TestChannel(unittest.TestCase):
             for asset in ("app.js", "style.css"):
                 self.assertIn(f'"./{asset}?v={version}"', html)
                 self.assertNotIn(f'"./{asset}"', html)
-            for name in ("formats.js", "labels.js", "label-print.js", "search.js", "api.js", "organization.js", "box-links.js", "trash.js"):
+            self.assertFalse((original / "www/test-channel").exists())
+            self.assertTrue((app / "www/test-channel").is_file())
+            for name in ("mirror.js", "csv.js", "formats.js", "labels.js", "label-print.js", "search.js", "api.js", "organization.js", "box-links.js", "trash.js"):
                 self.assertIn(f'"./{name}?v={version}"', html)
                 self.assertEqual((app / "www" / name).read_bytes(), (original / "www" / name).read_bytes())
             for name in ("icon.png", "logo.png"):

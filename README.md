@@ -20,6 +20,12 @@ Für den Druck gibt es 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie 
 
 Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfläche nutzt die [HTTP-Schnittstelle](API.md) von FastAPI. Geöffnete Übersichten und Kisten prüfen alle fünf Sekunden, ob sich etwas geändert hat.
 
+## CSV-Sicherung
+
+Über **Zahnrad → CSV-Sicherung** kannst du Lagerorte, Kisten, Gegenstände und Stückzahlen als [Sortlist CSV v1](CSV.md) sichern. Beim Einlesen prüfst du zuerst die Vorschau. Die Datei enthält keine Fotos. Für eine vollständige Sicherung nutze zusätzlich das Backup der App in Home Assistant.
+
+**Sortlist Test** zeigt im Home-Assistant-Panel den Hauptbestand mit getrennten Teständerungen. Das Zahnrad öffnet auf Wunsch wieder dein bisheriges eigenes Testinventar. [Details zum Abgleich](sortlist/DOCS.md#hauptbestand-im-test)
+
 ## Home Assistant
 
 [Anleitung zur App](sortlist/DOCS.md) · [Änderungen](sortlist/CHANGELOG.md)
@@ -62,6 +68,8 @@ python -m unittest discover -s tests -p item_photos.py -v
 python -m unittest discover -s tests -p item_search.py -v
 python -m unittest discover -s tests -p duplicates.py -v
 python -m unittest discover -s tests -p organization_ui.py -v
+python -m unittest discover -s tests -p csv_ui.py -v
+python -m unittest discover -s tests -p mirror_ui.py -v
 python -m unittest discover -s tests -p trash_ui.py -v
 python -m unittest discover -s tests -p label_printing.py -v
 python -m unittest discover -s tests -p box_links.py -v

@@ -55,6 +55,19 @@ test('App-Link öffnet die feste ID im eigenen Bestand, auch nach Umzug und Umbe
   }
 })
 
+test('Testetiketten verwechseln gleich nummerierte Kisten in beiden Ansichten nicht', async () => {
+  const slug = '5ce245ea_sortlist'
+  const test = {slug, mirror:true}
+  const pdf = await buildLabels(['K01'], defaultFormat, 0, test).text()
+  const [, path] = pdf.match(/ cm\n([\s\S]*?)\nf\nQ\n/)
+  const payload = readQR(path)
+  assert.equal(payload, 'homeassistant://navigate/app/5ce245ea_sortlist/test-box/K01')
+  assert.equal(scannedId(payload, test), 'K01')
+  assert.equal(scannedId(payload, slug), null)
+  assert.equal(scannedId(payload.replace('test-box','box'), test), null)
+  assert.equal(scannedId('sortlist:v1:K01', test), null)
+})
+
 test('Scanner akzeptiert alte Etiketten, verwirft fremde Links und ungültige Kennungen', () => {
   const slug = '5ce245ea_sortlist'
   const prefix = 'homeassistant://navigate/app/' + slug + '/box/'

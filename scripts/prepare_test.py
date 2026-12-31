@@ -49,7 +49,7 @@ def prepare(out: Path, build_number: int):
         "panel_title": "Sortlist Test",
         "panel_icon": "mdi:flask-outline",
         "version": f'"{version}"',
-        "description": f"Testumgebung für Sortlist {base} mit eigenem Inventar.",
+        "description": f"Testumgebung für Sortlist {base} mit getrennten Teständerungen.",
     }.items():
         text = replace(text, rf"^{key}: .+$", f"{key}: {value}")
     config.write_text(text, "utf-8")
@@ -57,6 +57,7 @@ def prepare(out: Path, build_number: int):
     for name in ("icon.png", "logo.png"):
         shutil.copyfile(ASSETS / name, app / name)
     shutil.copyfile(ASSETS / "mark.svg", app / "www/assets/mark.svg")
+    (app / "www/test-channel").write_text("test\n", "utf-8")
     index = app / "www/index.html"
     banner = (
         '<div class="test-banner">'
@@ -64,7 +65,7 @@ def prepare(out: Path, build_number: int):
     )
     html = replace(index.read_text("utf-8"), r"<body>", "<body>\n  " + banner)
     # Keep the banner and the UI in sync even if an older asset is still cached.
-    for asset in ("app.js", "api.js", "organization.js", "box-links.js", "trash.js", "style.css", "label-print.js", "labels.js", "formats.js", "search.js"):
+    for asset in ("app.js", "api.js", "csv.js", "mirror.js", "organization.js", "box-links.js", "trash.js", "style.css", "label-print.js", "labels.js", "formats.js", "search.js"):
         html = replace(html, re.escape(f'"./{asset}?v={base}"'), f'"./{asset}?v={version}"')
     index.write_text(html, "utf-8")
 
