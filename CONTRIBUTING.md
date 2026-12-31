@@ -21,6 +21,10 @@ Der Check **Sortlist prüfen** meldet einen Fehler, wenn ein Pull Request nach `
 
 ## Test-App
 
-[Sortlist Test zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist%23ha-test). Ist die App bereits installiert, kannst du [Sortlist Test direkt öffnen](https://my.home-assistant.io/redirect/supervisor_ingress/?addon=5ce245ea_sortlist). Achte auf den orangefarbenen Streifen oben. Das Inventar ist unabhängig von der normalen Sortlist-App. Beim Aktualisieren bleibt es erhalten. Ein Merge überträgt ausschließlich Code.
+[Sortlist Test zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist%23ha-test). Ist die App bereits installiert, kannst du [Sortlist Test direkt öffnen](https://my.home-assistant.io/redirect/supervisor_ingress/?addon=5ce245ea_sortlist). Achte auf den orangefarbenen Streifen oben. Die Ansicht liest den Hauptbestand. Teständerungen und der bisherige eigene Testbestand bleiben getrennt. Ein Merge überträgt ausschließlich Code.
 
 Der Branch `ha-test` enthält das generierte Paket. Ändere ihn nicht von Hand. Der Workflow übernimmt die App aus `test`, ergänzt die orange Kennzeichnung und setzt eine eigene Version. Für ein Update der Hauptanwendung muss auch die reguläre Versionsnummer in `sortlist/config.yaml` erhöht werden.
+
+## CSV-Kompatibilität
+
+[Sortlist CSV v1](CSV.md) ist ein dauerhaftes Austauschformat. Erhalte bei jedem Update den v1-Import, die Bedeutung und Reihenfolge der Spalten und die feste Beispieldatei in `tests/test_csv_backup.py`. Prüfe vor dem Merge den vollständigen Import in eine leere Installation, einschließlich Kistenzuordnung, doppelten Einträgen, Menge 0 und leeren Mengen. Eine inkompatible Erweiterung erhält eine eigene Formatversion und einen zusätzlichen Leser.

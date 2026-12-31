@@ -5,9 +5,12 @@ import qr from './lib/encode.mjs'
 const slugPattern = /^[a-z0-9]{1,32}_sortlist$/
 const idPattern = /^K(?:0[1-9]|[1-9][0-9]{1,4})$/
 
-function linkPrefix(slug) {
-  if (!slugPattern.test(slug)) throw new Error('Ungültige Sortlist-App.')
-  return 'homeassistant://navigate/app/' + slug + '/box/'
+function linkPrefix(target) {
+  // The two views in Sortlist Test can both have a K01. Never resolve a
+  // label printed for one view against the other inventory.
+  const slug = target?.mirror ? target.slug : target
+  if (typeof slug !== 'string' || !slugPattern.test(slug)) throw new Error('Ungültige Sortlist-App.')
+  return 'homeassistant://navigate/app/' + slug + (target?.mirror ? '/test-box/' : '/box/')
 }
 
 export function boxSymbol(id, slug) {
@@ -21,7 +24,7 @@ export function boxSymbol(id, slug) {
 // The scanner resolves IDs against this inventory only. Never follow a scanned URL.
 export function scannedId(value, slug) {
   const legacy = /^sortlist:v1:(K\d{2,5})$/i.exec(value)
-  if (legacy) return legacy[1].toUpperCase()
+  if (legacy) return slug?.mirror ? null : legacy[1].toUpperCase()
   if (!slug) return null
   const prefix = linkPrefix(slug)
   if (!value.startsWith(prefix)) return null
@@ -38,9 +41,9 @@ export function subscribeToBoxes(onRoute) {
   const send = data => host.postMessage(data, origin)
   let currentSlug, previous
   function receive(fullPath) {
-    const route = /^(\/(?:app\/)?([a-z0-9]{1,32}_sortlist))(?:\/box\/(K\d{2,5}))?\/?$/.exec(fullPath)
+    const route = /^(\/(?:app\/)?([a-z0-9]{1,32}_sortlist))(?:\/(box|test-box)\/(K\d{2,5}))?\/?$/.exec(fullPath)
     if (!route) return
-    const [, prefix, slug, id] = route
+    const [, prefix, slug, view, id] = route
     if (currentSlug && slug !== currentSlug) return
     if (!currentSlug) {
       currentSlug = slug
@@ -51,7 +54,7 @@ export function subscribeToBoxes(onRoute) {
     if (!id) { previous = undefined; return }
     if (id === previous || !idPattern.test(id)) return
     previous = id
-    onRoute(slug, id)
+    onRoute(slug, id, view === 'test-box')
     send({ type: 'home-assistant/navigate', path: prefix, options: { replace: true } })
   }
   window.addEventListener('message', event => {
