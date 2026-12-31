@@ -9,6 +9,7 @@ import re
 import sqlite3
 import unicodedata
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 from itertools import islice
 from pathlib import Path
 from typing import Annotated, Literal
@@ -21,7 +22,8 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import database as db
-from . import trash
+from . import csv_backup, trash
+from .mirror import Mirror, Source
 
 WWW = Path(__file__).with_name("www")
 SUPERVISOR = "172.30.32.2"
@@ -233,23 +235,42 @@ def browser_headers():
     }
 
 
-def create_app(db_path: Path, *, ingress: bool = True):
-    headers = browser_headers()
+def create_app(db_path: Path, *, ingress: bool = True, test_mode: bool | None = None):
+    # The marker is generated only for ha-test. Neither a URL parameter nor
+    # a request header can turn the production server into a test channel.
+    if test_mode is None:
+        test_mode = (WWW / "test-channel").is_file()
     db.initialize(db_path)
-    next_cleanup = trash.cleanup(db_path)
+    mirror = Mirror(db_path.with_name("test-changes.sqlite3")) if test_mode else None
+    return build_app(db_path, ingress, mirror)
+
+
+def build_app(db_path, ingress, mirror, *, layer=False):
+    transaction = mirror.transaction if layer else partial(db.transaction, db_path)
+    headers = browser_headers()
+    next_cleanup = trash.cleanup(db_path) if not layer else None
 
     @asynccontextmanager
     async def lifespan(app):
-        task = asyncio.create_task(trash.cleanup_loop(db_path, next_cleanup))
+        tasks = [asyncio.create_task(trash.cleanup_loop(db_path, next_cleanup))]
+        if mirror:
+            tasks.append(asyncio.create_task(mirror.cleanup_loop()))
         try:
             yield
         finally:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+            for task in tasks:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+            if mirror:
+                mirror.close()
 
     app = FastAPI(title="Sortlist", version="0.6.0", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
+
+    def api_path(request):
+        path = request.scope["path"].removeprefix(request.scope.get("root_path", ""))
+        return path.removeprefix("/mirror") if path.startswith("/mirror/api/") else path
 
     def reject_request(request: Request) -> Response | None:
         # Uvicorn runs with proxy_headers=False. Do not trust forwarded IP headers.
@@ -261,19 +282,23 @@ def create_app(db_path: Path, *, ingress: bool = True):
         # A sibling site is not the HA origin. Older clients may omit Fetch
         # Metadata, so keep the JSON checks and do not enable CORS.
         site = request.headers.get("sec-fetch-site")
-        if request.scope["path"].startswith("/api/") and site in {"same-site", "cross-site"}:
+        if api_path(request).startswith("/api/") and site in {"same-site", "cross-site"}:
             return Response(status_code=403)
         if request.method in {"POST", "PUT", "DELETE"}:
             mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
-            if request.method != "DELETE" and mime != "application/json":
-                return JSONResponse({"detail": "JSON erwartet."}, status_code=415)
+            path = api_path(request)
+            csv = path in ("/api/csv/preview", "/api/csv/import")
+            large = csv or (mirror and path in ("/api/source", "/api/reconnect"))
+            expected = "text/csv" if csv else "application/json"
+            if request.method != "DELETE" and mime != expected:
+                return JSONResponse({"detail": "CSV erwartet." if csv else "JSON erwartet."}, status_code=415)
             # Do not let an unbounded payload reach the JSON parser.
             size = request.headers.get("content-length", "")
             if not size and request.method != "DELETE":
                 return JSONResponse({"detail": "Größenangabe fehlt."}, status_code=411)
             if size and (len(size) > 10 or not size.isascii() or not size.isdigit()
-                         or int(size) > MAX_BODY):
-                return JSONResponse({"detail": "Das Foto ist zu groß."}, status_code=413)
+                         or int(size) > (csv_backup.MAX_CSV if large else MAX_BODY)):
+                return JSONResponse({"detail": "Die Datei ist zu groß." if large else "Das Foto ist zu groß."}, status_code=413)
         return None
 
     @app.middleware("http")
@@ -282,7 +307,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
         if response is None:
             response = await call_next(request)
         response.headers.update(headers)
-        private = request.scope["path"].startswith("/api/") or response.status_code >= 400
+        private = api_path(request).startswith("/api/") or response.status_code >= 400
         response.headers["Cache-Control"] = "no-store" if private else "no-cache"
         return response
 
@@ -294,9 +319,54 @@ def create_app(db_path: Path, *, ingress: bool = True):
     async def db_error(request, exc):
         return JSONResponse({"detail": "Datenbank nicht verfügbar. Bitte erneut laden."}, status_code=503)
 
+    if layer:
+        @app.post("/api/source")
+        def source(data: Source):
+            return mirror.sync(data)
+
+        @app.post("/api/reconnect")
+        def reconnect(data: Source, revision: Revision):
+            return mirror.sync(data, reset=revision)
+
+        @app.get("/api/csv/source")
+        def csv_source():
+            with transaction():
+                return Response(csv_backup.export_source(mirror.source), media_type="text/csv",
+                                headers={"Content-Disposition": 'attachment; filename="Sortlist-Hauptbestand.csv"'})
+
+        @app.post("/api/reset")
+        def reset(revision: Revision):
+            return mirror.reset(revision)
+
+    @app.get("/api/csv")
+    def csv_download():
+        with transaction() as conn:
+            data = csv_backup.export_csv(conn)
+        return Response(data, media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="Sortlist.csv"'})
+
+    def csv_read(raw, revision=None):
+        with transaction(write=True) as conn:
+            preview = revision is None
+            if not preview and revision != f'"{db.version(conn)}"':
+                raise HTTPException(412, "Der Bestand hat sich geändert. Bitte prüfe die Datei erneut.")
+            result = csv_backup.import_csv(conn, raw, preview=preview)
+            if not preview:
+                changed = any(result[k] for k in ("places", "boxes", "items"))
+                result["inventory"] = db.changed_snapshot(conn) if changed else db.snapshot(conn)
+            return dict(result, version=db.version(conn))
+
+    @app.post("/api/csv/preview")
+    async def csv_preview(request: Request):
+        return await asyncio.to_thread(csv_read, await request.body())
+
+    @app.post("/api/csv/import")
+    async def csv_import(request: Request, revision: Revision):
+        return await asyncio.to_thread(csv_read, await request.body(), revision)
+
     @app.get("/api/inventory")
     def inventory(response: Response, if_none_match: Annotated[str | None, Header()] = None):
-        with db.transaction(db_path) as conn:
+        with transaction() as conn:
             etag = f'"{db.version(conn)}"'
             if if_none_match == etag:
                 return Response(status_code=304, headers={"ETag": etag})
@@ -305,7 +375,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
 
     @app.get("/api/boxes/{code}/photo")
     def photo(code: str):
-        with db.transaction(db_path) as conn:
+        with transaction() as conn:
             row = conn.execute("SELECT photo FROM boxes WHERE id = ?", (number(code),)).fetchone()
             if not row or row["photo"] is None:
                 raise HTTPException(404, "Kein Foto vorhanden.")
@@ -317,7 +387,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             raise HTTPException(404, "Eintrag nicht gefunden.")
         query = ("SELECT thumb FROM item_photos WHERE item_id=?" if thumbnail
                  else "SELECT photo FROM item_photos WHERE item_id=?")
-        with db.transaction(db_path) as conn:
+        with transaction() as conn:
             row = conn.execute(query, (item_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Kein Foto vorhanden.")
@@ -325,7 +395,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
 
     @app.post("/api/places")
     def add_place(place: Place):
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             key = place_key(conn, place.name)
             cursor = conn.execute("INSERT INTO places(name,name_key,color) VALUES (?,?,?)",
                                   (place.name, key, place.color))
@@ -334,7 +404,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
 
     @app.put("/api/places/{place_id}")
     def edit_place(place_id: int, place: Place, revision: Revision):
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "places", place_id, revision)
             key = place_key(conn, place.name, place_id)
             old_name, prefix, color = conn.execute("SELECT name,prefix,color FROM places WHERE id=?",
@@ -352,7 +422,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
 
     @app.delete("/api/places/{place_id}")
     def delete_place(place_id: int, revision: Revision):
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "places", place_id, revision)
             if conn.execute("SELECT count(*) FROM places").fetchone()[0] == 1:
                 raise HTTPException(409, "Ein Lagerort muss erhalten bleiben.")
@@ -363,14 +433,14 @@ def create_app(db_path: Path, *, ingress: bool = True):
     @app.post("/api/boxes")
     def add_box(box: NewBox):
         photo, _ = photo_bytes(box.img)
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             box_id, = insert_boxes(conn, box.loc, [box.name], requested=box.code, photo=photo,
                                    slot=checked_slot(conn, box))
             return db.result(conn, box_id)
 
     @app.post("/api/boxes/batch")
     def add_boxes(batch: BoxBatch):
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ids = insert_boxes(conn, batch.loc, batch.names, next_code=batch.next_code, preview=batch.codes)
             return {"ids": ids, "inventory": db.changed_snapshot(conn)}
 
@@ -378,7 +448,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
     def edit_box(code: str, box: Box, revision: Revision):
         key = number(code)
         photo, _ = photo_bytes(box.img)
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "boxes", key, revision)
             ensure_record(conn, "places", box.loc)
             old_place, *slot = conn.execute("SELECT place_id,stack,stack_key,position FROM boxes WHERE id=?",
@@ -391,13 +461,15 @@ def create_app(db_path: Path, *, ingress: bool = True):
             conn.execute("UPDATE boxes SET name=?, place_id=?, stack=?, stack_key=?, position=?, rev=rev+1 "
                          "WHERE id=?", (box.name, box.loc, *slot, key))
             if box.img is not None:
+                if layer:
+                    conn.hide_photo("boxes", key)
                 conn.execute("UPDATE boxes SET photo=? WHERE id=?", (photo, key))
             return db.result(conn, code)
 
     @app.delete("/api/boxes/{code}")
     def delete_box(code: str, revision: Revision):
         key = number(code)
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "boxes", key, revision)
             if conn.execute("SELECT 1 FROM items WHERE box_id=?", (key,)).fetchone():
                 raise HTTPException(409, "Die Kiste enthält noch Gegenstände.")
@@ -407,7 +479,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
     def add_item(item: NewItem):
         key = number(item.box)
         photo, thumb = photo_bytes(item.img, thumbnail=True)
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "boxes", key)
             cursor = conn.execute(
                 "INSERT INTO items(box_id, name, quantity, note, favorite, missing, category, "
@@ -426,7 +498,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
             raise HTTPException(422, "Wähle eine andere Zielkiste.")
         if len({item.id for item in move.items}) != len(move.items):
             raise HTTPException(422, "Ein Gegenstand wurde mehrfach ausgewählt.")
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "boxes", source)
             ensure_record(conn, "boxes", target)
             # A stale or moved entry aborts the whole transaction, including earlier rows.
@@ -440,7 +512,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
     def edit_item(item_id: int, item: Item, revision: Revision):
         key = number(item.box)
         photo, thumb = photo_bytes(item.img, thumbnail=True)
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
             ensure_record(conn, "boxes", key)
             # Older clients omit these fields. An explicit null clears the length.
@@ -451,43 +523,49 @@ def create_app(db_path: Path, *, ingress: bool = True):
                 (key, item.name, item.n, item.note, *(getattr(item, name) for name in fields), item_id),
             )
             if item.img is not None:
+                if layer:
+                    conn.hide_photo("items", item_id)
                 save_item_photo(conn, item_id, photo, thumb)
             return db.result(conn, item_id)
 
     @app.put("/api/items/{item_id}/favorite")
     def set_favorite(item_id: int, change: Favorite, revision: Revision):
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
             conn.execute("UPDATE items SET favorite=?, rev=rev+1 WHERE id=?", (change.favorite, item_id))
             return db.result(conn, item_id)
 
     @app.delete("/api/items/{item_id}")
     def delete_item(item_id: int, revision: Revision):
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
             return trash.archive(conn, "item", item_id)
 
     @app.get("/api/trash")
     def list_trash():
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             return trash.listing(conn)
 
     @app.post("/api/trash/{trash_id}/restore")
     def restore_entry(trash_id: int, target: Restore):
         box = number(target.box) if target.box is not None else None
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             trash.purge(conn)
             if 1 <= trash_id <= MAX_ID:
                 # Rollback also restores the archived row if the target is invalid.
                 row = conn.execute("DELETE FROM trash WHERE id=? RETURNING *", (trash_id,)).fetchone()
                 if row:
+                    if layer and row["kind"] in ("box", "place"):
+                        table = "boxes" if row["kind"] == "box" else "places"
+                        if conn.execute(f"SELECT 1 FROM {table} WHERE id=?", (row["original_id"],)).fetchone():
+                            raise HTTPException(409, "Durch neue Inhalte ist dieser Eintrag bereits wieder sichtbar.")
                     return trash.restore(conn, row, box, target.loc)
         # Commit expiry cleanup even if the requested entry just expired.
         raise HTTPException(404, "Dieser Eintrag ist nicht mehr im Papierkorb.")
 
     @app.delete("/api/trash/{trash_id}")
     def delete_permanently(trash_id: int):
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             trash.purge(conn)
             if 1 <= trash_id <= MAX_ID and conn.execute("DELETE FROM trash WHERE id=?", (trash_id,)).rowcount:
                 return {"id": trash_id, "inventory": db.snapshot(conn)}
@@ -497,7 +575,7 @@ def create_app(db_path: Path, *, ingress: bool = True):
     def adjust_item(item_id: int, change: Adjustment):
         if not change.delta:
             raise HTTPException(422, "Nur +1 oder −1 ist möglich.")
-        with db.transaction(db_path, write=True) as conn:
+        with transaction(write=True) as conn:
             ensure_record(conn, "items", item_id)
             cursor = conn.execute(
                 "UPDATE items SET quantity=quantity+?, rev=rev+1 "
@@ -508,5 +586,8 @@ def create_app(db_path: Path, *, ingress: bool = True):
                 raise HTTPException(409, "Stückzahl fehlt oder liegt bereits an der Grenze.")
             return db.result(conn, item_id)
 
-    app.mount("/", StaticFiles(directory=WWW, html=True), name="ui")
+    if mirror and not layer:
+        app.mount("/mirror", build_app(db_path, ingress, mirror, layer=True))
+    if not layer:
+        app.mount("/", StaticFiles(directory=WWW, html=True), name="ui")
     return app

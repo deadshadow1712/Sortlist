@@ -1,8 +1,29 @@
 # Sortlist in Home Assistant
 
-**Woran erkenne ich die Test-App?** In **Sortlist Test** siehst du oben einen orangefarbenen Streifen mit der Versionsnummer. Die Test-App hat ein eigenes Inventar. Änderungen an Kisten, Stückzahlen und Fotos bleiben dort auch nach einem Update getrennt vom Bestand in **Sortlist**.
+**Woran erkenne ich die Test-App?** In **Sortlist Test** siehst du oben einen orangefarbenen Streifen mit der Versionsnummer. Die Test-App liest den Hauptbestand und speichert deine Teständerungen getrennt.
 
 Die Zahl in Klammern bezeichnet das Testpaket. Mehrere Testpakete können zur selben geplanten Version gehören. Die vierte Zahl in **0.5.3.1** steht für die erste Korrektur von 0.5.3.
+
+## Hauptbestand im Test
+
+Starte beide Apps und öffne **Sortlist Test** im Home-Assistant-Panel als Administrator. Der orange Streifen zeigt **Hauptbestand + Teständerungen**. Die Ansicht lädt beim Öffnen, bei der Rückkehr zur App und alle fünf Sekunden in der sichtbaren Übersicht oder Kiste. Beim Bearbeiten bleibt dein Formular stehen.
+
+- Neue Orte, Kisten, Gegenstände und Fotos aus **Sortlist** erscheinen automatisch. Es werden nur die aktiven Einträge gelesen. Die Test-App schreibt nie in Sortlist zurück.
+- Beispiel mit drei Lüftern in DK01. Änderst du im Test die Menge auf vier, bleiben es in Sortlist drei. Legst du dort eine Maus in DK01, erscheint sie auch im Test. Nur die von dir im Test bearbeiteten Felder haben Vorrang. Lokal gelöschte Gegenstände bleiben dort ausgeblendet.
+- Ist eine sichtbare Kistennummer doppelt vergeben, bekommt die zusätzliche Testkiste eine freie Nummer. Bekommt eine im Test gelöschte Kiste neuen Inhalt in der Haupt-App, wird die Kiste im Test wieder sichtbar.
+- Über **Zahnrad → Eigenen Testbestand öffnen** erreichst du das bisherige unabhängige Inventar. Mit **Hauptbestand im Test öffnen** wechselst du zurück. Der Browser merkt sich deine Ansicht.
+- **Teständerungen zurücksetzen** entfernt nach Bestätigung auf allen Geräten die Teständerungen am eingeblendeten Hauptbestand, zusätzliche Testeinträge, zugehörige Fotos und deren Papierkorb. Der Hauptbestand und der bisherige eigene Testbestand bleiben erhalten. Sichere bei Bedarf zuerst die Test-App.
+- Bei einer Störung zeigt die App eine Warnung. Prüfe, ob beide Apps laufen und du als Administrator angemeldet bist. Erscheint nach der Wiederherstellung eines älteren Hauptbestands **Nach Wiederherstellung neu verbinden**, sichere zuerst die Test-App. Die Bestätigung verwirft die Teständerungen und trennt alte Testetiketten von den neuen Kisten.
+
+Die Verbindung nutzt die Standardinstallation aus dem Sortlist-Repository und die bestehende Home-Assistant-Sitzung. Unveränderte Einträge werden im Arbeitsspeicher zusammengesetzt. Die Test-App speichert Kennungszuordnungen und Teständerungen einschließlich bearbeiteter Datensätze, eigener Bilder und Papierkorb in `/data/sortlist/test-changes.sqlite3`. Das bisherige Inventar bleibt in `inventory.sqlite3`. Der eigenständige lokale Entwicklungsserver bleibt unabhängig.
+
+## CSV-Sicherung
+
+1. Öffne **Zahnrad → CSV-Sicherung**. In der Testansicht speichert **Hauptbestand sichern** die unveränderten Daten aus der Haupt-App. **Testbestand sichern** nimmt die Teständerungen mit auf. In einem eigenständigen Bestand wähle **CSV speichern**.
+2. Bewahre die Originaldatei außerhalb von Sortlist auf. Sortlist CSV v1 enthält Lagerorte, sichtbare Kistennummern, Kistennamen, Gegenstände und Mengen. Eine leere Menge bleibt leer. Für Fotos, Farben, Stapel, Papierkorb und interne QR-Kennungen brauchst du ein vollständiges App-Backup.
+3. Über **CSV auswählen** prüfst du die Vorschau. **Jetzt importieren** ergänzt ausschließlich die aktuell geöffnete Ansicht. Im Test bleibt jede Einfuhr im Test. Für eine exakte Wiederherstellung nutze eine frische Installation mit CSV-Unterstützung. Drucke die Etiketten der neu angelegten Kisten anschließend neu.
+
+Identische Einträge werden übersprungen. Eine abweichende Menge oder Notiz erzeugt einen zusätzlichen Eintrag. Nur in einer unveränderten Erstinstallation ersetzt die Datei die zehn leeren Startkisten. Ein Widerspruch bei Kistennummer, Ort oder Kistenname bricht den gesamten Import ab. Die CSV-Version bleibt unabhängig von der App-Version. Die Datei darf höchstens 8 MiB groß sein.
 
 ## Anmeldung und Zugriff
 
@@ -93,7 +114,7 @@ Beim Verschieben erhält die Kiste die kleinste freie Nummer am Zielort. Wenn du
 2. Scanne den Code mit der Handykamera und tippe auf den Hinweis für Home Assistant. Die eingerichtete Home-Assistant-App öffnet die Kiste. Bei mehreren Servern wähle den mit deinem Bestand.
 3. Erscheint kein App-Link, nutze in Sortlist **Scannen**. Manche Kameras erkennen nur Webadressen. Auch ältere Etiketten und Codes aus der lokalen Vorschau ohne Home Assistant brauchen den Sortlist-Scanner. Für den Direktaufruf druckst du diese Etiketten einmal neu.
 
-**Sortlist Test und Sortlist haben getrennte Bestände.** Ein neuer Testcode öffnet die Test-App. Drucke dauerhafte Etiketten für den Hauptbestand in der Haupt-App, sobald sie den Direktaufruf unterstützt. Du brauchst Zugriff auf die jeweilige App. Im QR-Code stehen nur die App-Kennung und die feste Kisten-ID. Name, Inhalt, Serveradresse und Zugangsdaten bleiben außen vor.
+**Testetiketten öffnen die Test-App.** Nutze dabei dieselbe Ansicht wie beim Drucken. Die Test-App unterscheidet den eigenen Testbestand und den Hauptbestand mit Teständerungen. Drucke dauerhafte Etiketten für den Hauptbestand in der Haupt-App, sobald sie den Direktaufruf unterstützt. Du brauchst Zugriff auf die jeweilige App. Im QR-Code stehen nur die App-Kennung und die feste Kisten-ID. Name, Inhalt, Serveradresse und Zugangsdaten bleiben außen vor.
 
 ## Etiketten drucken
 

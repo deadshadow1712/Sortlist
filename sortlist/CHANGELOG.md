@@ -2,6 +2,8 @@
 
 ## 0.6.0
 
+- Über **Zahnrad → CSV-Sicherung** sicherst du Orte, Kisten und Gegenstände mit Mengen als Sortlist CSV v1. Der Import zeigt eine Vorschau und lässt bestehende Einträge erhalten.
+- **Sortlist Test** liest den Hauptbestand automatisch. Änderungen im Test bleiben getrennt. Das Zahnrad öffnet den bisherigen eigenen Testbestand oder setzt nach Bestätigung nur die Teständerungen zurück.
 - In jeder Kiste stehen zwei Gegenstände pro Reihe. Die Bezeichnung steht am unteren Bildrand, die Mengenregler darunter. Tippe auf das Foto zum Vergrößern und auf den Namen zum Bearbeiten.
 - Über **Umpacken** kannst du mehrere Einträge mitsamt Stückzahlen und Fotos in eine andere Kiste verschieben.
 - Markiere fehlende Gegenstände als **vermisst** und filtere unter **Inhalte** danach.

@@ -1,4 +1,6 @@
-import {ApiError, readInventory, writeInventory} from './api.js';
+import {openCsv} from './csv.js';
+import {panel, mirrored, switchInventory} from './mirror.js';
+import {ApiError, readInventory, writeInventory, downloadCsv, downloadSource, previewCsv, importCsv, reconnectSource} from './api.js';
 import {colorDot, colorPicker, createOrganization, setupStack} from './organization.js';
 import {createTrash} from './trash.js';
 import {createPrintOptions} from './label-print.js';
@@ -35,6 +37,7 @@ const toast=m=>{clearTimeout(toastTimer);$('#toast').textContent=m;$('#toast').c
 function connectionIssue(message=''){
  const el=$('#connection');
  el.hidden=!message;
+ el.querySelector('[data-action="reconnect"]')?.remove();
  el.querySelector('span').textContent=message;
 }
 function handleDenial(error){
@@ -97,7 +100,15 @@ async function refresh(){
  }catch(error){
    if(denied||handleDenial(error))return;
    if(db===before&&!pending){
-     connectionIssue(db?'Verbindung unterbrochen. Der Bestand kann veraltet sein.':'Das Inventar konnte nicht geladen werden.');
+     if(mirrored)connectionIssue(error.status ? error.message : 'Hauptbestand nicht erreichbar. Prüfe, ob Sortlist läuft.');
+     else connectionIssue(db?'Verbindung unterbrochen. Der Bestand kann veraltet sein.':'Das Inventar konnte nicht geladen werden.');
+     if(mirrored&&Number.isSafeInteger(error.reconnect)&&error.reconnect>0){
+       needsRead=true;
+       const btn=document.createElement('button');
+       btn.className='link';btn.dataset.action='reconnect';btn.dataset.id=error.reconnect;
+       btn.textContent='Nach Wiederherstellung neu verbinden';
+       $('#connection').append(btn);
+     }
      if(!db)$('#main').textContent='';
    }
  }finally{syncing=false}
@@ -918,10 +929,21 @@ function confirmDialog(title,text,yes,fn,cancel){
  modal(title,`<p class="hint">${E(text)}</p><div class="pair"><button class="outline" id="cancel">Abbrechen</button><button class="primary warn" id="confirm">${E(yes)}</button></div>`);
  $('#cancel').onclick=()=>{if(!pending)cancel()};$('#confirm').onclick=fn;
 }
+async function whileBusy(task,...args){
+ pending++;
+ try{return await task(...args)}
+ finally{pending--}
+}
 function about(){
  modal('Über Sortlist',`<div class="about">
- <img src="./assets/mark.svg" width="50" height="51" alt=""><h3>Gemeinsames Inventar</h3>
- <p>Kisten, Fotos und Stückzahlen werden zentral in Sortlist gespeichert. Andere Geräte übernehmen Änderungen nach wenigen Sekunden.</p>
+ <img src="./assets/mark.svg" width="50" height="51" alt="">
+ ${mirrored?`<h3>Hauptbestand im Test</h3>
+ <p>Neue Einträge aus Sortlist erscheinen automatisch. Deine Änderungen bleiben in Sortlist Test.</p>`:
+ `<h3>${panel?'Eigener Testbestand':'Gemeinsames Inventar'}</h3>
+ <p>${panel?'Dieser Bestand bleibt vom Hauptbestand getrennt.':'Kisten, Fotos und Stückzahlen werden zentral in Sortlist gespeichert. Andere Geräte übernehmen Änderungen nach wenigen Sekunden.'}</p>`}
+ <button class="outline wide" data-action="csv">${I('file-down',18)}CSV-Sicherung</button>
+ ${panel?`<button class="outline wide" data-action="switch-inventory">${mirrored?'Eigenen Testbestand öffnen':'Hauptbestand im Test öffnen'}</button>`:''}
+ ${mirrored?'<button class="outline wide danger" data-action="reset-mirror">Teständerungen zurücksetzen</button>':''}
  <p>Scanne einen Sortlist-Code oder gib die Kistennummer ein. Die Etiketten enthalten keine Inventardaten.</p>
  <button class="outline wide" data-action="refresh">${I('rotate-ccw',17)}Jetzt aktualisieren</button></div>`)
 }
@@ -1001,6 +1023,16 @@ function toPage(k){close();resetFilter();page=k;render();window.scrollTo(0,0)}
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-action]');if(!btn)return;
  const {action,id:k,key:ix}=btn.dataset;
+ if(action==='reconnect'&&mirrored&&!pending){
+   if(!window.confirm('Nur nach einer Wiederherstellung der Haupt-App. Alle Teständerungen am Hauptbestand und der Test-Papierkorb werden gelöscht. Alte Testetiketten werden ungültig. Neu verbinden?'))return;
+   try{await whileBusy(reconnectSource,Number(k));location.reload()}
+   catch(error){if(!handleDenial(error))connectionIssue('Bitte prüfe die Verbindung und lade erneut.')}
+   return;
+ }
+ if(action==='switch-inventory'&&panel&&!pending){
+   try{switchInventory()}catch{fail('Bitte erlaube die Speicherung der Ansicht im Browser.')}
+   return;
+ }
  if(action==='refresh'&&!pending){
    if(denied){denied=false;refresh();return}
    close();refresh();return;
@@ -1036,6 +1068,17 @@ document.addEventListener('click',async e=>{
   case 'clear':resetFilter();close();render();break;
   case 'byplace':toPage('boxes');where=Number(k);render();break;
   case 'about':about();break;
+  case 'csv':
+   openCsv({icon:I,escape:E,modal,back:about,download:downloadCsv,downloadSource:mirrored?downloadSource:null,
+     preview:file=>whileBusy(previewCsv,file),commit:(file,v)=>whileBusy(importCsv,file,v),
+     apply:applyInventory,handleDenial,close,toast});break;
+  case 'reset-mirror':
+   if(mirrored)confirmDialog('Teständerungen löschen?',
+     'Alle Änderungen am eingeblendeten Hauptbestand werden für alle Testgeräte entfernt, auch Testfotos und Test-Papierkorb. Der Hauptbestand und dein bisheriger eigener Testbestand bleiben erhalten.',
+     'Zurücksetzen',()=>write('POST','reset',{},{rev:db.version},()=>{
+       clearUndo();close();toast('Teständerungen zurückgesetzt');
+     }),about);
+   break;
   case 'trash':clearUndo();trash.open();break;
   case 'close':close();break;
   case 'back':if(back)back();else close();break;
@@ -1128,10 +1171,15 @@ window.addEventListener('pagehide',()=>{if(stopCam)close()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 window.addEventListener('online',refresh);
 window.addEventListener('pageshow',()=>{placeUndo();refresh()});
+if(mirrored)$('#connection').insertAdjacentHTML('beforeend','<button class="link" data-action="switch-inventory">Eigenen Testbestand öffnen</button>');
 setInterval(refresh,5000);
-subscribeToBoxes((slug,id)=>{
- appSlug=slug;
+subscribeToBoxes((slug,id,testBox)=>{
+ appSlug=mirrored?{slug,mirror:true}:slug;
  if(!id)return;
+ if(testBox!==mirrored){
+   toast('Dieses Etikett gehört zu einem anderen Bestand.');
+   return;
+ }
  requestedBox=id;
  refresh();
 });
