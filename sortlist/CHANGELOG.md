@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.6.1
+
+- Geöffnete Kisten nutzen die verfügbare Breite für mehr Bilder pro Reihe. Die Anzahl der Spalten passt sich beim Drehen des Handys und beim Ändern der Fenstergröße automatisch an.
+
 ## 0.6.0
 
 - Über **Zahnrad → CSV-Sicherung** sicherst du Orte, Kisten und Gegenstände mit Mengen als Sortlist CSV v1. Der Import zeigt eine Vorschau und lässt bestehende Einträge erhalten.

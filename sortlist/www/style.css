@@ -134,7 +134,7 @@ body.locked{overflow:hidden}
 .sect h3{font-size:17px;gap:8px}
 .sect span{padding:4px 8px;font-size:12px}
 /* Keep the controls outside the scroll area so they never cover an item. */
-#sheet[open]:has(>.box-footer){display:flex;flex-direction:column;overflow:hidden}
+#sheet[open]:has(>.box-footer){container:box-detail / inline-size;display:flex;flex-direction:column;overflow:hidden}
 #sheet:has(>.box-footer)>.sheethead{flex:none}
 #sheet:has(>.box-footer)>.sheetbody{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:8px}
 .box-footer{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:12px;border-top:1px solid var(--line);padding:10px 18px calc(10px + env(safe-area-inset-bottom))}
@@ -484,7 +484,28 @@ body[aria-busy=true] #sheet form .primary,body[aria-busy=true] #confirm{cursor:p
 }
 
 /* Only the contents of an open box use the photo grid. */
-.inside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px;padding-top:7px}
+@media(min-width:611px){
+ #sheet[open]:has(>.box-footer):has(.inside>.row:nth-child(3)){width:95%}
+}
+@container box-detail (min-width:690px){
+ .sheetbody{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-content:start}
+ .hero{margin-bottom:0}
+ .pair{align-self:center}
+ .sect,.inside,#error{grid-column:1/-1}
+}
+@media(min-width:611px) and (max-height:500px){
+ #sheet[open]:has(>.box-footer){max-height:100dvh}
+ #sheet:has(>.box-footer)>.sheethead{padding-block:5px}
+ #sheet:has(>.box-footer)>.sheetbody{padding-top:8px}
+ .sheetbody:has(>.inside) .art.medium{width:64px}
+ .sheetbody:has(>.inside) .sect{margin-top:8px}
+ .box-footer{padding-block:4px calc(4px + env(safe-area-inset-bottom))}
+}
+.inside{
+ display:grid;gap:14px 12px;padding-top:7px;
+ /* Keep two cards on narrow phones and reserve empty tracks in short rows. */
+ grid-template-columns:repeat(auto-fill,minmax(min(100%,clamp(128px,50% - 6px,160px)),1fr))
+}
 .inside>.hint{grid-column:1/-1}
 .inside .row{
  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 44px;gap:0;

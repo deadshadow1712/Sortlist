@@ -103,6 +103,33 @@ class Duplicates(unittest.TestCase):
         rows.nth(1).locator(".uncounted").tap()
         expect(page.locator('#itemform [name="name"]')).to_have_value(long_name)
 
+    def test_box_grid_reflows_on_resize(self):
+        items = [{"box": "K01", "name": f"Adapter {i}", "n": 1} for i in range(23)]
+        page = self.open_box("K01", items)
+        sheet = page.locator("#sheet")
+        body = sheet.locator(".sheetbody")
+        rows = sheet.locator(".inside > .row")
+        expect(rows).to_have_count(len(items))
+        for width, height, minimum in ((440, 956, 2), (956, 440, 4), (440, 956, 2),
+                                       (768, 1024, 3), (1280, 900, 6), (1920, 1080, 9)):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": height})
+                columns = rows.evaluate_all("cards => cards.filter(c => c.offsetTop === cards[0].offsetTop).length")
+                self.assertGreaterEqual(columns, minimum)
+                if width == 440:
+                    self.assertEqual(columns, 2)
+                if height == 440:
+                    expect(rows.first.locator(".rowbody")).to_be_in_viewport(ratio=1)
+                self.assertTrue(body.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                self.assertAlmostEqual(rows.first.bounding_box()["width"], rows.last.bounding_box()["width"], delta=1)
+                body.evaluate("el => el.scrollTop = el.scrollHeight")
+                expect(rows.last.locator(".step")).to_be_in_viewport(ratio=1)
+                expect(sheet.locator(".quick-add")).to_be_in_viewport(ratio=1)
+                body.evaluate("el => el.scrollTop = 0")
+        sheet.locator('[data-action="newitem"]').click()
+        expect(page.locator("#itemform")).to_be_visible()
+        self.assertLessEqual(sheet.bounding_box()["width"], 510)
+
     def test_mobile_add_from_footer_of_long_box(self):
         items = [{"box": "K02", "name": f"Kabel {i}", "n": 1} for i in range(25)]
         page = self.open_box("K02", items, mobile=True)
