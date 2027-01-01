@@ -265,7 +265,7 @@ def build_app(db_path, ingress, mirror, *, layer=False):
             if mirror:
                 mirror.close()
 
-    app = FastAPI(title="Sortlist", version="0.6.0", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.6.1", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
 
     def api_path(request):

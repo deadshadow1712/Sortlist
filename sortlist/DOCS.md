@@ -63,7 +63,7 @@ Die Funktion erscheint bei gefüllten Kisten, sobald es eine zweite Kiste gibt. 
 
 ## Gegenstände finden
 
-In einer Kiste siehst du zwei Gegenstände pro Reihe. Tippe auf die Bezeichnung am unteren Bildrand, um die Details zu öffnen. Fehlt ein Foto, kannst du über das Bildsymbol eines ergänzen.
+In einer Kiste siehst du so viele Gegenstände nebeneinander, wie in das Fenster passen. Drehst du das Handy oder änderst die Fensterbreite, passt sich die Ansicht automatisch an. Tippe auf die Bezeichnung am unteren Bildrand, um die Details zu öffnen. Fehlt ein Foto, kannst du über das Bildsymbol eines ergänzen.
 
 **Vermisst** – Öffne den Gegenstand, setze **Als vermisst markieren** und speichere. Unter **Inhalte → Filter → Nur vermisste Gegenstände** findest du alle so markierten Einträge. Entferne den Haken, sobald der Gegenstand wieder da ist. Die Stückzahl bleibt dabei gleich.
 
