@@ -7,7 +7,7 @@ import time
 
 from fastapi import HTTPException
 
-from . import database as db
+from . import categories, database as db
 
 RETENTION_SECONDS = 30 * 24 * 60 * 60
 
@@ -115,7 +115,7 @@ def restore(conn, row, box, loc):
             INSERT INTO items (id, name, rev, box_id, quantity, note, favorite, missing, category,
                                connector_a, connector_b, length_cm) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
         """, (key, name, rev, target, row["quantity"], row["note"], row["favorite"], row["missing"],
-              row["category"], row["connector_a"], row["connector_b"], row["length_cm"]))
+              categories.ensure(conn, row["category"] or ""), row["connector_a"], row["connector_b"], row["length_cm"]))
         if row["photo"] is not None:
             conn.execute("INSERT INTO item_photos(item_id, photo, thumb) VALUES (?,?,?)",
                          (key, row["photo"], row["thumb"]))

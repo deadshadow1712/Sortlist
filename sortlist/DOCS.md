@@ -8,7 +8,7 @@ Die Zahl in Klammern bezeichnet das Testpaket. Mehrere Testpakete können zur se
 
 Starte beide Apps und öffne **Sortlist Test** im Home-Assistant-Panel als Administrator. Der orange Streifen zeigt **Hauptbestand + Teständerungen**. Die Ansicht lädt beim Öffnen, bei der Rückkehr zur App und alle fünf Sekunden in der sichtbaren Übersicht oder Kiste. Beim Bearbeiten bleibt dein Formular stehen.
 
-- Neue Orte, Kisten, Gegenstände und Fotos aus **Sortlist** erscheinen automatisch. Es werden nur die aktiven Einträge gelesen. Die Test-App schreibt nie in Sortlist zurück.
+- Neue Orte, Kisten, Gegenstände, Kategorien und Fotos aus **Sortlist** erscheinen automatisch. Es werden nur die aktiven Einträge gelesen. Die Test-App schreibt nie in Sortlist zurück.
 - Beispiel mit drei Lüftern in DK01. Änderst du im Test die Menge auf vier, bleiben es in Sortlist drei. Legst du dort eine Maus in DK01, erscheint sie auch im Test. Nur die von dir im Test bearbeiteten Felder haben Vorrang. Lokal gelöschte Gegenstände bleiben dort ausgeblendet.
 - Ist eine sichtbare Kistennummer doppelt vergeben, bekommt die zusätzliche Testkiste eine freie Nummer. Bekommt eine im Test gelöschte Kiste neuen Inhalt in der Haupt-App, wird die Kiste im Test wieder sichtbar.
 - Über **Zahnrad → Eigenen Testbestand öffnen** erreichst du das bisherige unabhängige Inventar. Mit **Hauptbestand im Test öffnen** wechselst du zurück. Der Browser merkt sich deine Ansicht.
@@ -69,9 +69,19 @@ In einer Kiste siehst du so viele Gegenstände nebeneinander, wie in das Fenster
 
 Unter **Inhalte** (am Computer **Gegenstände**) siehst du alle Einträge. Tippe auf den Stern in der Liste oder in einer Kiste. Favoriten stehen in beiden Ansichten oben. Der Stern über der Liste blendet die übrigen Gegenstände aus. Diese Favoriten gelten für alle Geräte mit demselben Inventar.
 
-Beim Anlegen oder Bearbeiten kannst du unter **Kategorie** einen Vorschlag wählen oder einen eigenen Namen eingeben. Die Liste bietet alle verwendeten Kategorien sowie **Ohne Kategorie** an. Wähle **Kategorie**, um wieder alles zu sehen.
-
 Suche in den Kisten oder Gegenständen nach mehreren Begriffen in beliebiger Reihenfolge. Zum Beispiel findet „Netzwerkkabel blau“ auch ein LAN-Kabel mit der Notiz „blau“. Die Suche läuft lokal und kennt einige Synonyme, darunter Schraubendreher und Schraubenzieher.
+
+### Kategorien
+
+1. Öffne **Inhalte** (am Computer **Gegenstände**) und wechsle zum Reiter **Kategorien**.
+2. Tippe auf **Neue Kategorie** und gib einen Namen mit bis zu 45 Zeichen ein. Die Kategorie bleibt auch ohne Gegenstände gespeichert.
+3. Wähle beim Anlegen oder Bearbeiten eines Gegenstands die Kategorie aus. Mit **+ Neue Kategorie …** kannst du sie auch direkt im Formular erstellen. **Ohne Kategorie** hebt die Zuordnung auf.
+
+Tippe auf eine Kategorie, um die zugehörigen Gegenstände zu sehen. Legst du hier einen Gegenstand an, ist die Kategorie vorausgewählt.
+
+Sortlist übernimmt vorhandene Kategorien beim Update automatisch. Groß- und Kleinschreibung, Leerzeichen, Bindestriche und übliche Schreibweisen wie „Lüfter“ und „Luefter“ werden beim Vergleich berücksichtigt. Auch „Fotozubehör“ und „Photozubehör“ sowie bekannte Begriffe wie „PC-Zubehör“ und „Computerzubehör“ bekommen einen gemeinsamen Eintrag. Bei der Übernahme gewinnt die häufigste Schreibweise, bei Gleichstand die zuerst erfasste. „USB-A“ und „USB-C“ bleiben getrennt. Leere Felder bleiben leer.
+
+In **Sortlist Test** siehst du die Zuordnungen auch dann, wenn die Haupt-App noch Version 0.6.1 verwendet. Änderungen im Test bleiben dort.
 
 ### Duplikate erkennen
 
@@ -154,6 +164,6 @@ Bei unterbrochener Verbindung kann eine Bestätigung fehlen, obwohl die Änderun
 
 Die App speichert Orte, Kisten, Gegenstände und Fotos in `/data/sortlist/inventory.sqlite3`. Sichere die App samt Daten über Home Assistant. Die separate Browser-Vorschau behält ihren eigenen Stand. Sortlist übernimmt daraus keine Beispieldaten oder lokalen Änderungen.
 
-Beim ersten Start mit 0.6.0 erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
+Beim ersten Start mit 0.7.0 erweitert Sortlist die Datenbank automatisch und übernimmt Kisten, Inhalte und Fotos. Sichere die App einschließlich der Daten vor dem Update. Zum Zurückwechseln auf die alte Version brauchst du diese Sicherung.
 
 Für einen lokalen Test unter Home Assistant OS gehört der Ordner `sortlist` mit der `config.yaml` in `/addons/`. Die App startet manuell. Der Seitenleisteneintrag ist zunächst auf Administratoren beschränkt. Es gibt keinen freigegebenen Netzwerkport.

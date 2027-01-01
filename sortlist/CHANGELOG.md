@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.7.0
+
+- Unter **Inhalte → Kategorien** kannst du Kategorien anlegen und die zugehörigen Gegenstände aufrufen. Am Computer findest du den Reiter unter **Gegenstände**.
+- Im Formular wählst du eine Kategorie aus oder legst direkt eine neue an. Die Zuordnung ist freiwillig.
+- Sortlist übernimmt bestehende Kategorien und fasst passende Schreibweisen zusammen. Die Geräte behalten ihre Zuordnung. Das Format Sortlist CSV v1 bleibt erhalten.
+- Sichere die App vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank.
+
 ## 0.6.1
 
 - Geöffnete Kisten nutzen die verfügbare Breite für mehr Bilder pro Reihe. Die Anzahl der Spalten passt sich beim Drehen des Handys und beim Ändern der Fenstergröße automatisch an.
