@@ -12,7 +12,7 @@ export class ApiError extends Error {
 
 async function request(path, method, headers, body) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), /^(backups|export\.)/.test(path) ? 120000 : 15000);
   try {
     const response = await fetch(base + path, {
       method, headers, body, cache: 'no-store', signal: controller.signal,
@@ -25,6 +25,8 @@ async function request(path, method, headers, body) {
     }
     if (response.ok && response.headers.get('content-type')?.includes('text/csv') &&
         method === 'GET' && ['csv','csv/source'].includes(path)) return response.blob()
+    if (response.ok && method === 'GET' && path.startsWith('export.') &&
+        response.headers.get('content-type')?.includes(reportTypes[path.slice(7)])) return response.blob()
     const json = response.headers.get('content-type')?.includes('application/json');
     const data = json ? await response.json() : null;
     if (!response.ok || !json) {
@@ -39,6 +41,7 @@ async function request(path, method, headers, body) {
       if (!Array.isArray(data?.entries) || !Number.isFinite(data.server_time)) throw new Error('Ungültige Antwort');
       return data;
     }
+    if (path === 'backups' && Array.isArray(data?.entries)) return data
     if (path === 'csv/preview' && Number.isSafeInteger(data?.version)) return data
     const inventory = method === 'GET' || path === 'source' || path === 'reconnect' ? data : data?.inventory;
     if (!Array.isArray(inventory?.boxes) || !Array.isArray(inventory?.places)
@@ -100,3 +103,11 @@ export async function downloadSource() {
 export const previewCsv = file => request('csv/preview', 'POST', {'Content-Type':'text/csv'}, file)
 export const importCsv = (file, version) => request('csv/import', 'POST',
   {'Content-Type':'text/csv','If-Match':'"'+version+'"'}, file)
+
+const reportTypes = {pdf:'application/pdf', xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
+export const downloadReport = format => request('export.' + format, 'GET', {})
+export const listBackups = () => request('backups', 'GET', {})
+export const createBackup = () => request('backups', 'POST', {'Content-Type':'application/json'}, '{}')
+export const backupLink = id => base + 'backups/' + encodeURIComponent(id)
+export const restoreBackup = (id, version) => writeInventory('POST',
+  'backups/' + encodeURIComponent(id) + '/restore', {confirm:true}, version)

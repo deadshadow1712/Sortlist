@@ -12,6 +12,7 @@ from threading import Thread
 import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
+from openpyxl import load_workbook
 from playwright.sync_api import expect, sync_playwright
 
 from sortlist.server import create_app
@@ -148,6 +149,24 @@ class MirrorUI(unittest.TestCase):
         row.filter(has_text="Nur im Test").tap()
         expect(self.app.locator("#results .rowbody")).to_contain_text("Maus")
         self.assertEqual(self.page.request.get(self.main + "inventory").json(), main)
+
+    def test_statistics_and_export_only_use_mirror(self):
+        self.page.goto(self.origin + PANEL)
+        self.box.tap()
+        self.rows.locator('[data-action="inc"]').tap()
+        expect(self.rows.locator('.step [data-action="item"]')).to_have_text("4")
+        self.sheet.locator('[data-action="close"]').tap()
+        self.app.locator('#head [data-action="about"]').tap()
+        self.sheet.locator('[data-action="statistics"]').tap()
+        expect(self.sheet.locator(".stats .chip")).to_contain_text("Teständerungen")
+        expect(self.sheet.locator(".stats dd").nth(1)).to_have_text("4 0 ohne Menge")
+        with self.page.expect_download() as downloaded:
+            self.sheet.locator('[data-report="xlsx"]').tap()
+        self.assertTrue(downloaded.value.suggested_filename.startswith("Sortlist-Testbestand-"))
+        with downloaded.value.path().open("rb") as file:
+            rows = load_workbook(file)["Gegenstände"].iter_rows(min_row=3, max_col=2, values_only=True)
+            self.assertEqual(list(rows), [("Tastatur", 4)])
+        self.assertEqual(self.page.request.get(self.main + "inventory").json()["boxes"][0]["items"][0]["n"], 3)
 
     def test_one_way_changes_live_updates_and_reset(self):
         self.page.goto(self.origin + PANEL)

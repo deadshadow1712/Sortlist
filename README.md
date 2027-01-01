@@ -22,6 +22,12 @@ Für den Druck gibt es 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie 
 
 Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfläche nutzt die [HTTP-Schnittstelle](API.md) von FastAPI. Geöffnete Übersichten und Kisten prüfen alle fünf Sekunden, ob sich etwas geändert hat.
 
+## Statistik und Datensicherungen
+
+Unter **Zahnrad → Statistik & Export** siehst du Stückzahlen und Einträge je Lagerort oder Kategorie. Lade dein Inventar als Excel-Arbeitsmappe oder als PDF für A4 herunter.
+
+Unter **Zahnrad → Datensicherungen** findest du [tägliche Sicherungen mit Fotos](sortlist/DOCS.md#datensicherungen). In der Ansicht mit eingeblendetem Hauptbestand sichert Sortlist Test nur die eigenen Änderungen und Testfotos. Sichere die Haupt-App separat in Home Assistant.
+
 ## CSV-Sicherung
 
 Über **Zahnrad → CSV-Sicherung** kannst du Lagerorte, Kisten, Gegenstände und Stückzahlen als [Sortlist CSV v1](CSV.md) sichern. Beim Einlesen prüfst du zuerst die Vorschau. Die Datei enthält keine Fotos. Für eine vollständige Sicherung nutze zusätzlich das Backup der App in Home Assistant.
@@ -66,6 +72,8 @@ Die optionalen Browsertests prüfen Fotos, Suche, Duplikate, Papierkorb und Etik
 ```sh
 python -m pip install playwright
 python -m playwright install chromium
+python -m unittest discover -s tests -p statistics_ui.py -v
+python -m unittest discover -s tests -p backup_ui.py -v
 python -m unittest discover -s tests -p item_photos.py -v
 python -m unittest discover -s tests -p item_search.py -v
 python -m unittest discover -s tests -p duplicates.py -v

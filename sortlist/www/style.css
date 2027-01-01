@@ -651,3 +651,35 @@ body.previewing > :not(#print-preview){display:none!important}
  .print-page{break-inside:avoid;print-color-adjust:exact}
  .print-page+.print-page{break-before:page}
 }
+
+/* Inventory statistics and exports */
+.stats{font-variant-numeric:tabular-nums}
+.stats dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.stats dl>div{background:#f8faff;padding:13px 16px}
+.stats dt{display:flex;align-items:center;gap:6px;color:#40506a;font-size:13px;font-weight:580}
+.stats dt svg{color:var(--blue)}
+.stats dd{margin:4px 0 0;font-size:26px;font-weight:700;letter-spacing:-.035em;line-height:1.2;overflow-wrap:anywhere}
+.stats small{margin-top:2px;font-size:12px;letter-spacing:0;color:#58657b}
+.stats>small{margin-top:8px}
+.stats .pair{margin-top:14px}
+.stats .pair svg{color:var(--blue)}
+.stats [role=alert]{font-size:14px;color:#c23245;overflow-wrap:anywhere}
+.stats [role=alert]:not(:empty){margin-top:10px}
+.stats h3{margin:24px 0 10px;font-size:17px}
+.stats ul{list-style:none;padding:0;margin:0}
+.stats li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;font-size:14px;font-weight:560;overflow-wrap:anywhere;margin-top:16px}
+.stats li small{display:inline;margin-left:8px;white-space:nowrap}
+.stats progress{grid-column:1/-1;width:100%;height:6px;appearance:none;border:0;border-radius:4px;overflow:hidden;background:#e9eef8;color:var(--blue)}
+.stats progress::-webkit-progress-bar{background:#e9eef8}
+.stats progress::-webkit-progress-value{background:var(--blue);border-radius:4px}
+.stats progress::-moz-progress-bar{background:var(--blue);border-radius:4px}
+@media(max-width:355px){
+ .stats dl>div{padding:10px}
+ .stats dd{font-size:22px}
+}
+
+.backup-list{display:grid;gap:14px}
+.backup-row{border-top:1px solid var(--line);padding-top:14px}
+.backup-row h3{font-size:16px}
+.backup-row .pair{margin-top:9px;flex-wrap:wrap}
+.backup-row .outline{flex:1;padding-inline:10px;font-size:13px;text-decoration:none}

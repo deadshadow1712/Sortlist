@@ -5,6 +5,8 @@
 - Unter **Inhalte → Kategorien** kannst du Kategorien anlegen und die zugehörigen Gegenstände aufrufen. Am Computer findest du den Reiter unter **Gegenstände**.
 - Im Formular wählst du eine Kategorie aus oder legst direkt eine neue an. Die Zuordnung ist freiwillig.
 - Sortlist übernimmt bestehende Kategorien und fasst passende Schreibweisen zusammen. Die Geräte behalten ihre Zuordnung. Das Format Sortlist CSV v1 bleibt erhalten.
+- **Zahnrad → Statistik & Export** zeigt Einträge, Mengen, leere Kisten und vermisste Gegenstände. Vergleiche Lagerorte oder Kategorien und lade das Inventar als Excel-Datei oder PDF herunter.
+- **Zahnrad → Datensicherungen** bietet tägliche und manuelle Sicherungen mit Fotos. Vor jeder Wiederherstellung sichert Sortlist den aktuellen Stand. Beim eingeblendeten Hauptbestand betrifft das nur deine Teständerungen und Testfotos.
 - Sichere die App vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank.
 
 ## 0.6.1
