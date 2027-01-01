@@ -1,8 +1,10 @@
+import {openOverview} from './overview.js';
+import {openSpeech, microphoneIcon} from './speech.js';
 import {openStatistics} from './statistics.js';
 import {openBackups} from './backups.js';
 import {openCsv} from './csv.js';
 import {panel, mirrored, switchInventory} from './mirror.js';
-import {ApiError, readInventory, writeInventory, downloadReport, listBackups, createBackup, backupLink, restoreBackup, downloadCsv, downloadSource, previewCsv, importCsv, reconnectSource} from './api.js';
+import {ApiError, readInventory, readMarkers, writeInventory, downloadReport, listBackups, createBackup, backupLink, restoreBackup, downloadCsv, downloadSource, previewCsv, importCsv, reconnectSource} from './api.js';
 import {colorDot, colorPicker, createOrganization, setupStack} from './organization.js';
 import {createTrash} from './trash.js';
 import {createPrintOptions} from './label-print.js';
@@ -432,11 +434,24 @@ function detail(k,preserve=false){
  modal('Kiste '+b.code,`
  <div class="hero">${visual(b,'medium')}<div><h3>${E(title(b))}</h3><div class="sub">${colorDot(placeOf(b)?.color)||I('map-pin',16)}${E(loc(b))}</div>
  ${b.stack?`<button class="stack-link" data-action="stacks" data-id="${b.loc}">${I('layers',15)}${E(b.stack)} · Position ${b.position}</button>`:''}</div></div>
- <div class="pair"><button data-action="editbox" data-id="${k}" class="outline">${I('pencil',17)}Bearbeiten</button><button data-action="qr" data-id="${k}" class="outline">${I('qr-code',18)}QR-Code</button></div>
+ <div class="pair box-options"><button data-action="editbox" data-id="${k}" class="outline">${I('pencil',17)}Bearbeiten</button><button data-action="qr" data-id="${k}" class="outline">${I('qr-code',18)}QR-Code</button><button data-action="overview" data-id="${k}" class="outline">${I('scan-search',18)}Draufsicht</button></div>
  <div class="sect inline"><h3>Inhalt <span>${b.items.length}</span></h3>
  ${b.items.length&&db.boxes.length>1?`<button class="link" data-action="move" data-id="${b.id}">${I('boxes',17)}Umpacken</button>`:''}</div>
  <div class="inside">${[...b.items].sort(byFavorite).map(a=>row(b,a)).join('')||'<p class="hint">In dieser Kiste ist noch nichts erfasst.</p>'}</div>`,null,addItem);
  if(scroll)D.querySelector('.sheetbody').scrollTop=scroll;
+}
+function overview(k){
+ const b=box(k);
+ if(!b)return;
+ const reopen=()=>overview(k);
+ openOverview({box:b,version:db.version,icon:I,escape:E,modal,back:()=>detail(k),handleDenial,
+   editBox:()=>boxForm(k,false,reopen),editItem:id=>itemForm(k,id,{returnTo:reopen}),
+   load:()=>readMarkers(k),
+   save:async(markers,version)=>{
+     const result=await whileBusy(writeInventory,'PUT','boxes/'+k+'/markers',{markers},version);
+     applyInventory(result.inventory);
+     return result;
+   }});
 }
 function showCode(k){
  const b=box(k);
@@ -579,6 +594,8 @@ function photoEditor(form,original=-1){
    if(empty)photo.removeAttribute('src');
    else photo.src=img;
    container.querySelector('.pick-label').textContent=empty?'Foto hinzufügen':'Foto ändern';
+   const hint=form.querySelector('.pin-reset');
+   if(hint)hint.hidden=img===original;
    error.textContent='';
  }
  preview.onclick=()=>showPhoto(img,form.elements.namedItem('name').value.trim());
@@ -779,7 +796,7 @@ function batchCreated(ids){
  $('#batch-print').onclick=()=>{selection=new Set(ids);toPage('print')};
 }
 
-function boxForm(k,editStack=false){
+function boxForm(k,editStack=false,returnTo=null){
  const orig=box(k),b=orig||{id:null,name:'',loc:where||db.places[0].id,img:-1};
  modal(orig?b.code+' bearbeiten':'Neue Kiste',`<form id="boxform">
  ${orig?'':`<div class="box-mode" role="group" aria-label="Kisten anlegen">
@@ -804,9 +821,10 @@ function boxForm(k,editStack=false){
   <small>Position 1 ist ganz unten. Leere beide Felder, um die Kiste aus dem Stapel zu nehmen.</small>
  </details>
  ${photoField()}
+ ${typeof b.img==='string'?'<p class="pin-reset hint" hidden>Beim Speichern entfernst du auch die Markierungen auf dem bisherigen Kistenfoto.</p>':''}
  ${submit(orig?'Speichern':'Kiste anlegen')}
  ${orig&&!b.items.length?`<button type="button" class="link danger" data-action="delbox" data-id="${k}">Leere Kiste löschen</button>`:''}
- </form>`,editStack?()=>organization.stacks(placeOf(b)):orig?()=>detail(k):null);
+ </form>`,returnTo||(editStack?()=>organization.stacks(placeOf(b)):orig?()=>detail(k):null));
  const form=$('#boxform');
  setupStack(form,db.boxes);
  const creation=orig?null:setupCreation(form);
@@ -837,7 +855,8 @@ function boxForm(k,editStack=false){
    write(orig?'PUT':'POST',orig?'boxes/'+k:'boxes',data,orig,savedId=>{
      if(!orig)selection.add(savedId);
      if(where&&where!==data.loc){where=0;render()}
-     if(editStack)organization.stacks(placeOf(box(savedId)));
+     if(returnTo)returnTo();
+     else if(editStack)organization.stacks(placeOf(box(savedId)));
      else detail(savedId);
    });
  };
@@ -847,7 +866,7 @@ function duplicateSummary(b,a){
  return `<div class="duplicate-info"><strong>${b.code} · ${E(a.name)}</strong>
  <span>${a.n==null?'Ohne Stückzahl':a.n+' Stück'}</span><small>${E(meta)}</small></div>`;
 }
-function increaseStock(form,b,a,button,hasExtras){
+function increaseStock(form,b,a,button,hasExtras,afterSave){
  // Keep the entire draft, including the selected photo, available on cancel.
  const draftBack=back,heading=D.querySelector('h2'),original=heading.textContent;
  const step=document.createElement('form');
@@ -890,10 +909,10 @@ function increaseStock(form,b,a,button,hasExtras){
    // The existing revision protects against another device changing the item.
    // Omitted optional details and the photo stay exactly as stored.
    const data={box:b.id,name:a.name,n:a.n+amount.valueAsNumber,note:a.note};
-   write('PUT','items/'+a.id,data,a,()=>detail(b.id));
+   write('PUT','items/'+a.id,data,a,()=>afterSave(b));
  };
 }
-function duplicateHints(form,photo){
+function duplicateHints(form,photo,series,afterSave){
  const names=new Map();
  for(const b of db.boxes)for(const a of b.items){
    const key=duplicateKey(a.name);
@@ -906,7 +925,7 @@ function duplicateHints(form,photo){
  name.oninput=()=>{
    const matches=names.get(duplicateKey(name.value))||[];
    panel.hidden=!matches.length;
-   save.innerHTML=I('check',19)+(matches.length?'Trotzdem neu anlegen':'Hinzufügen');
+   save.innerHTML=I('check',19)+(matches.length?'Trotzdem neu anlegen':series()?'Speichern und weiter':'Hinzufügen');
    panel.innerHTML=`<strong>Bereits vorhanden (${matches.length})</strong><div class="duplicate-list">`+
      matches.map(([b,a],i)=>`<div class="duplicate">${duplicateSummary(b,a)}
        ${a.n!=null&&a.n<99999?`<button type="button" class="outline" data-match="${i}">Bestand erhöhen</button>`:''}</div>`).join('')+'</div>';
@@ -916,14 +935,39 @@ function duplicateHints(form,photo){
      const [b,a]=matches[button.dataset.match];
      const extras=photo().img||form.elements.missing.checked||['category','connector_a','connector_b','length_m','note']
        .some(key=>form.elements[key].value.trim());
-     increaseStock(form,b,a,button,extras);
+     increaseStock(form,b,a,button,extras,afterSave);
    };
  };
 }
-function itemForm(k,itemId){
+function dictate(form){
+ // Temporarily detach the form so cancel also keeps unsaved photos and notes.
+ const previousBack=back,heading=D.getAttribute('aria-label'),scroll=D.scrollTop;
+ function restore(){
+   modal(heading,'<div id="draft"></div>',previousBack);
+   $('#draft').replaceWith(form);
+   D.scrollTop=scroll;
+ }
+ openSpeech({boxes:db.boxes,box:box(form.elements.target.value),icon:I,escape:E,modal,
+   back:restore,apply:draft=>{
+     restore();
+     form.elements.target.value=draft.box;
+     form.elements.qty.value=draft.n;
+     const name=form.elements.namedItem('name');
+     name.value=draft.name;
+     name.dispatchEvent(new Event('input'));
+     name.scrollIntoView({block:'nearest'});
+   }});
+}
+function itemForm(k,itemId,{returnTo=null,series=false,count=0}={}){
  const b=box(k)||db.boxes.find(v=>!where||where===v.loc)||db.boxes[0];if(!b)return boxForm();
  const a=b.items.find(v=>v.id===itemId);
  modal(a?'Gegenstand bearbeiten':'Neuer Gegenstand',`<form id="itemform">
+ ${a?'':`<div class="entry-tools">
+   <button type="button" class="outline" data-action="speech">${microphoneIcon}Spracheingabe</button>
+   <button type="button" class="outline" id="series" aria-pressed="${series}">${I('layers',17)}Serie</button>
+ </div>
+ <div class="series-status" ${series?'':'hidden'}><span role="status">${count?count+' erfasst · ':''}Nach dem Speichern weiter</span>
+ <button type="button" class="link">Fertig</button></div>`}
  ${field('name','Bezeichnung',a?.name,'z. B. HDMI-Kabel','required maxlength="100"')}
  ${a?'':'<section class="duplicates" aria-live="polite" hidden></section>'}
  ${photoField(true)}
@@ -933,7 +977,7 @@ function itemForm(k,itemId){
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
  <label class="check-line"><input type="checkbox" name="missing" ${a?.missing?'checked':''}>Als vermisst markieren</label>
  ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
- </form>`,active?()=>detail(b.id):null);
+ </form>`,returnTo||(active||count?()=>detail(b.id):null));
  const form=$('#itemform');
  const photo=photoEditor(form,a?.img);
  form.elements.category.onchange=()=>{
@@ -941,10 +985,46 @@ function itemForm(k,itemId){
    input.disabled=input.closest('div').hidden=form.elements.category.value!==newCategory;
    if(!input.disabled)input.focus();
  };
- if(!a)duplicateHints(form,photo);
+ function nextEntry(savedBox){
+   // Increasing a duplicate elsewhere must not redirect the rest of the series.
+   const target=box(form.elements.target.value);
+   if(target)itemForm(target.id,null,{series:true,count:count+1});
+   else detail(savedBox.id);
+   toast('Gespeichert in '+savedBox.code);
+ }
+ if(!a){
+   const seriesButton=$('#series'),status=form.querySelector('.series-status');
+   const name=form.elements.namedItem('name');
+   form.querySelector('[data-action="speech"]').onclick=()=>{
+     if(!pending&&!form.querySelector('[aria-busy=true]'))dictate(form);
+   };
+   duplicateHints(form,photo,()=>series,(savedBox)=>{
+     if(series)nextEntry(savedBox);
+     else detail(savedBox.id);
+   });
+   seriesButton.onclick=()=>{
+     if(pending)return;
+     series=!series;
+     seriesButton.setAttribute('aria-pressed',String(series));
+     status.hidden=!series;
+     name.oninput();
+   };
+   const draftValues=()=>JSON.stringify([...new FormData(form)].filter(([key])=>key!=='target'));
+   const initial=draftValues();
+   status.querySelector('button').onclick=()=>{
+     if(pending||form.querySelector('[aria-busy=true]'))return;
+     const target=form.elements.target.value;
+     if(draftValues()!==initial||photo().img){
+       if(!window.confirm('Ungespeicherten Entwurf verwerfen und Serie beenden?'))return;
+     }
+     detail(target);
+   };
+   if(series)name.oninput();
+ }
+
  form.onsubmit=e=>{
    e.preventDefault();
-   if(form.querySelector('button[type=submit]').disabled)return;
+   if(pending||form.querySelector('button[type=submit]').disabled)return;
    const f=new FormData(form),target=box(f.get('target'));
    const fields={name:String(f.get('name')).trim(),note:String(f.get('note')).trim(),n:f.get('qty')===''?null:Number(f.get('qty'))};
    if(!fields.name)return fail('Bitte gib eine Bezeichnung ein.');
@@ -956,7 +1036,9 @@ function itemForm(k,itemId){
    if(f.has('new_category')&&!category)return fail('Bitte gib eine Bezeichnung für die Kategorie ein.');
    const data={...fields,box:target.id,missing:f.has('missing'),category,connector_a,connector_b,length_cm,...photo()};
    write(a?'PUT':'POST',a?'items/'+a.id:'items',data,a,()=>{
-     if(active||!a||target!==b)detail(target.id);
+     if(!a&&series)nextEntry(target);
+     else if(returnTo&&target===b)returnTo();
+     else if(active||!a||target!==b)detail(target.id);
      else{close();toast('Gespeichert in '+target.code)}
    });
  };
@@ -1100,6 +1182,7 @@ document.addEventListener('click',async e=>{
   case 'mode':mode=k;render();break;
   case 'box':detail(k);break;
   case 'qr':showCode(k);break;
+  case 'overview':overview(k);break;
   case 'filter':filter();break;
   case 'move':organization.move(b);break;
   case 'stacks':organization.stacks(db.places.find(p=>p.id===Number(k)));break;

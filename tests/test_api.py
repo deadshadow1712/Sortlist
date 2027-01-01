@@ -146,7 +146,7 @@ class InventoryTests(unittest.TestCase):
         for rule in ("default-src 'none'", "frame-ancestors 'self'", "form-action 'none'",
                      "base-uri 'none'", "connect-src 'self'"):
             self.assertIn(rule, policy)
-        self.assertEqual(ui.headers["permissions-policy"], "camera=(self), microphone=(), geolocation=()")
+        self.assertEqual(ui.headers["permissions-policy"], "camera=(self), microphone=(self), geolocation=()")
         for response in (ui, self.client.get("/api/inventory"), self.client.get("/api/items/1/photo")):
             self.assertEqual(response.headers["referrer-policy"], "no-referrer")
             self.assertEqual(response.headers["cross-origin-resource-policy"], "same-origin")

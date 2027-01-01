@@ -20,8 +20,8 @@ from . import mirror as overlay
 DAY = 86400
 KEEP = {"auto": 7, "manual": 3, "before": 1}
 ID = re.compile(r"([0-9]{16,20})-(auto|manual|before)")
-REGULAR = ("places", "boxes", "items", "item_photos", "categories")
-EDITS = ("changes", "item_photos", "hidden", "category_names")
+REGULAR = ("places", "boxes", "items", "item_photos", "categories", "box_markers")
+EDITS = ("changes", "item_photos", "hidden", "category_names", "box_markers")
 log = logging.getLogger(__name__)
 
 
@@ -42,6 +42,9 @@ def _copy(live, saved, tables, schema):
     for table in reversed(tables):
         live.execute(f"DELETE FROM {schema}.{table}")
     for table in tables:
+        # Earlier 0.7.0 snapshots have the same inventory schema but no pins.
+        if table == "box_markers" and not saved.execute("PRAGMA table_info(box_markers)").fetchone():
+            continue
         columns = [r[1] for r in live.execute(f"PRAGMA {schema}.table_info({table})")]
         names = ",".join(columns)
         values = ",".join("?" for _ in columns)
@@ -74,11 +77,11 @@ def _check_links(live, saved):
 
 def _restore_edits(live, saved, mirror):
     _copy(live, saved, EDITS, "edits")
-    base, _ = overlay.flatten(live, mirror.source)
+    base, photos = overlay.flatten(live, mirror.source)
     rows = overlay.combine(live, base)
     overlay.merge_categories(live, mirror.source, base, rows)
     rev = db.version(live) + 1
-    overlay.fill(live, rows, rev)
+    overlay.fill(live, rows, rev, photos)
     live.execute("UPDATE inventory SET version=?", (rev,))
     overlay.persist(live, base)
 

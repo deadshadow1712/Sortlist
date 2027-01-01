@@ -31,12 +31,12 @@ class TestChannel(unittest.TestCase):
                 self.assertNotIn(f'"./{asset}"', html)
             self.assertFalse((original / "www/test-channel").exists())
             self.assertTrue((app / "www/test-channel").is_file())
-            for name in ("mirror.js", "csv.js", "backups.js", "statistics.js", "formats.js", "labels.js", "label-print.js", "search.js", "api.js", "organization.js", "box-links.js", "trash.js"):
+            for name in ("mirror.js", "csv.js", "backups.js", "statistics.js", "overview.js", "speech.js", "formats.js", "labels.js", "label-print.js", "search.js", "api.js", "organization.js", "box-links.js", "trash.js"):
                 self.assertIn(f'"./{name}?v={version}"', html)
                 self.assertEqual((app / "www" / name).read_bytes(), (original / "www" / name).read_bytes())
             for name in ("icon.png", "logo.png"):
                 self.assertTrue((app / name).read_bytes().startswith(b"\x89PNG"))
-            for name in ("server.py", "database.py", "categories.py", "reports.py", "backups.py", "trash.py", "schema.sql", "Dockerfile", "www/app.js"):
+            for name in ("server.py", "database.py", "categories.py", "markers.py", "reports.py", "backups.py", "trash.py", "schema.sql", "Dockerfile", "www/app.js"):
                 self.assertEqual((app / name).read_bytes(), (original / name).read_bytes())
             self.assertEqual((original / "config.yaml").read_text("utf-8"), config)
             with self.assertRaises(ValueError):

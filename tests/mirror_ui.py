@@ -168,6 +168,31 @@ class MirrorUI(unittest.TestCase):
             self.assertEqual(list(rows), [("Tastatur", 4)])
         self.assertEqual(self.page.request.get(self.main + "inventory").json()["boxes"][0]["items"][0]["n"], 3)
 
+    def test_marker_on_main_photo_survives_sync_and_reload(self):
+        photo = self.page.request.put(self.main + "boxes/K01", headers={"If-Match": '"2"'},
+                                      data={"loc": 1, "name": "Hauptlager", "img": jpeg((600, 400))})
+        self.assertTrue(photo.ok, photo.text())
+        self.page.goto(self.origin + PANEL)
+        self.box.tap()
+        overview = self.sheet.locator('[data-action="overview"]')
+        overview.tap()
+        expect(self.sheet.locator(".overview-map img")).to_have_js_property("naturalWidth", 600)
+        self.sheet.get_by_text("Gegenstände markieren").tap()
+        self.sheet.locator(".overview-place").tap()
+        self.sheet.locator("#overview-save").tap()
+        expect(self.sheet.locator(".overview-legend button")).to_contain_text("Tastatur")
+        self.sheet.locator('[data-action="back"]').tap()
+        main = self.add_main("Maus")
+        expect(self.rows.filter(has_text="Maus")).to_be_visible(timeout=12000)
+        self.page.reload()
+        self.box.tap()
+        overview.tap()
+        self.sheet.locator(".overview-pin").tap()
+        expect(self.sheet.locator('#itemform input[name="name"]')).to_have_value("Tastatur")
+        for api, inventory in ((self.main, main), (self.private, self.before)):
+            self.assertEqual(self.page.request.get(api + "inventory").json(), inventory)
+            self.assertEqual(self.page.request.get(api + "boxes/K01/markers").json()["markers"], [])
+
     def test_one_way_changes_live_updates_and_reset(self):
         self.page.goto(self.origin + PANEL)
         self.box.tap()

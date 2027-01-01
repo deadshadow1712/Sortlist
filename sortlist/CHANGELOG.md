@@ -2,6 +2,9 @@
 
 ## 0.7.0
 
+- Über **+ → Serie** erfasst du mehrere Gegenstände in derselben Kiste, ohne das Formular jedes Mal neu zu öffnen.
+- Mit **+ → Spracheingabe** kannst du Bezeichnung, Menge und Kiste diktieren und vor dem Speichern prüfen.
+- In der **Draufsicht** markierst du Gegenstände von Hand auf dem Kistenfoto und öffnest sie später per Fingertipp.
 - Unter **Inhalte → Kategorien** kannst du Kategorien anlegen und die zugehörigen Gegenstände aufrufen. Am Computer findest du den Reiter unter **Gegenstände**.
 - Im Formular wählst du eine Kategorie aus oder legst direkt eine neue an. Die Zuordnung ist freiwillig.
 - Sortlist übernimmt bestehende Kategorien und fasst passende Schreibweisen zusammen. Die Geräte behalten ihre Zuordnung. Das Format Sortlist CSV v1 bleibt erhalten.

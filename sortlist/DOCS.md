@@ -58,6 +58,24 @@ Bei **Kein Zugriff** blendet Sortlist den Bestand aus und schließt offene Formu
 3. Suche später nach dem Gegenstand oder scanne das Etikett direkt in Sortlist. Falls die Kamera fehlt, kannst du ein Foto auswählen oder die Kistennummer eingeben.
 4. Unter **Etiketten** wählst du die Kisten zum Drucken aus.
 
+## Gegenstände nacheinander erfassen
+
+Öffne eine Kiste und tippe auf **+ → Serie**. Mit **Speichern und weiter** speicherst du einen Gegenstand. Das nächste Formular öffnet sich in derselben Kiste mit Stückzahl 1. Auch wenn du bei einem Duplikat die Menge in einer anderen Kiste erhöhst, bleibt dein Ziel für die Serie erhalten. Tippe zum Abschluss auf **Fertig**.
+
+## Spracheingabe
+
+Öffne über **+ → Spracheingabe** das Satzfeld und sage beispielsweise „Füge drei HDMI-Kabel zu DK01 hinzu“. Prüfe Bezeichnung, Menge und Kiste. Mit **Ins Formular übernehmen** kannst du weitere Angaben ergänzen. Erst wenn du den Gegenstand speicherst, ändert sich dein Bestand.
+
+**Diktieren** startet das Mikrofon auf Wunsch. Je nach Browser kann die Aufnahme an dessen Sprachdienst gehen. Fehlt der Knopf oder der Mikrofonzugriff, kannst du den Satz über die Tastatur diktieren oder tippen.
+
+## Draufsicht
+
+Öffne **Kiste → Draufsicht**. Füge bei Bedarf ein Kistenfoto hinzu. Tippe auf **Gegenstände markieren**, wähle einen Gegenstand und tippe auf seine Position im Bild. Mit den Pfeiltasten kannst du die Position anpassen. Markiere weitere Gegenstände und tippe auf **Speichern**. Die Nummer im Bild und der zugehörige Eintrag darunter öffnen denselben Gegenstand.
+
+Unter **Bearbeiten** kannst du Markierungen versetzen oder entfernen. Beim Umpacken oder Löschen eines Gegenstands entfällt seine Markierung. Wenn du das Kistenfoto ersetzt oder entfernst, entfallen alle Markierungen auf diesem Bild.
+
+Bei einem eingeblendeten Foto aus der Haupt-App bleiben Markierungen im Test. In Version 0.6.1 der Haupt-App kann bereits das erneute Speichern der Kiste die Fotoversion ändern. Dann setzt Sortlist Test die Markierungen auf diesem Foto zurück.
+
 ## Mehrere Kisten anlegen
 
 1. Wähle **Neue Kiste → Mehrere** und den Lagerort.
