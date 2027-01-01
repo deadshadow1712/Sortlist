@@ -933,8 +933,9 @@ html{scroll-padding-block:78px 12px}
 #sheet[open]:has(.entry-fields){display:flex;flex-direction:column;overflow:hidden}
 #sheet:has(.entry-fields) .sheetbody{min-height:0;display:flex;flex-direction:column;overflow:auto;padding-top:0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 #sheet:has(.entry-fields) .sheethead{flex:none}
-#itemform,#boxform{min-height:0;gap:0}
-.entry-fields{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px;padding:17px 7px 12px;margin-inline:-7px}
+#itemform,#boxform{min-height:0;gap:0;margin-inline:-7px}
+:is(#itemform,#boxform)>button[type=submit]{width:calc(100% - 14px);margin-inline:7px}
+.entry-fields{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px;padding:17px 7px 12px}
 .entry-fields>*{flex-shrink:0;min-width:0}
 .entry-fields button.danger{margin-top:0}
 #sheet[open]:has(.finding){height:90dvh}
