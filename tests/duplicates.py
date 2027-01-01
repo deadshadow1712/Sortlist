@@ -71,6 +71,38 @@ class Duplicates(unittest.TestCase):
         items = page.request.get(self.url + "api/inventory").json()["boxes"][0]["items"]
         self.assertEqual({i["name"]: i["n"] for i in items}, {"Adapter": 1, "Schrauben": None, "Kabel": 0})
 
+    def test_mobile_box_grid_with_and_without_photos(self):
+        long_name = "Netzwerkadapter" * 6
+        page = self.open_box("K01", [
+            {"box": "K01", "name": "Lüfter", "img": jpeg(), "n": 99998},
+            {"box": "K01", "name": long_name, "n": None},
+            {"box": "K01", "name": "Kabel", "n": 1},
+        ], mobile=True)
+        rows = page.locator("#sheet .inside .row")
+        expect(rows).to_have_count(3)
+        left, right, below = (row.bounding_box() for row in rows.all())
+        self.assertEqual(left["y"], right["y"])
+        self.assertLessEqual(left["x"] + left["width"], right["x"])
+        self.assertEqual(left["x"], below["x"])
+        self.assertGreaterEqual(below["y"], left["y"] + left["height"])
+        self.assertTrue(page.locator("#sheet .sheetbody").evaluate("el => el.scrollWidth <= el.clientWidth"))
+
+        photo = rows.first.locator(".thumbnail")
+        image = photo.bounding_box()
+        step = rows.first.locator(".step")
+        self.assertGreaterEqual(image["width"], left["width"] * 0.9)
+        self.assertGreaterEqual(step.bounding_box()["y"], image["y"] + image["height"])
+        photo.tap()
+        expect(page.locator("#viewer")).to_be_visible()
+        page.get_by_role("button", name="Foto schließen").tap()
+        step.locator('[data-action="inc"]').tap()
+        count = step.locator('[data-action="item"]')
+        expect(count).to_have_text("99999")
+        self.assertTrue(count.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        self.assertTrue(step.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        rows.nth(1).locator(".uncounted").tap()
+        expect(page.locator('#itemform [name="name"]')).to_have_value(long_name)
+
     def test_mobile_add_from_footer_of_long_box(self):
         items = [{"box": "K02", "name": f"Kabel {i}", "n": 1} for i in range(25)]
         page = self.open_box("K02", items, mobile=True)

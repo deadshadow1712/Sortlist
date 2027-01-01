@@ -1,4 +1,7 @@
-import {ApiError, readInventory, writeInventory} from './api.js';
+import {openCsv} from './csv.js';
+import {panel, mirrored, switchInventory} from './mirror.js';
+import {ApiError, readInventory, writeInventory, downloadCsv, downloadSource, previewCsv, importCsv, reconnectSource} from './api.js';
+import {colorDot, colorPicker, createOrganization, setupStack} from './organization.js';
 import {createTrash} from './trash.js';
 import {createPrintOptions} from './label-print.js';
 import {createMatcher, duplicateKey, matchesCable, normalize} from './search.js';
@@ -11,7 +14,8 @@ const I=(k,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="non
 const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
 let appSlug=null,requestedBox=null;
 const printOptions=createPrintOptions({icon:I,modal,close,getAppSlug:()=>appSlug});
-const selectedBoxes=()=>db.boxes.filter(b=>selection.has(b.id));
+const placeOf=b=>db.places.find(p=>p.id===b.loc);
+const selectedBoxes=()=>db.boxes.filter(b=>selection.has(b.id)).map(b=>({...b,color:placeOf(b)?.color}));
 const codeOrder=new Intl.Collator('de',{numeric:true});
 const D=$('#sheet');
 const viewer=$('#viewer');
@@ -19,12 +23,13 @@ const trash=createTrash({icon:I,escape:E,modal,confirmDialog,select,write,handle
   inventory:()=>db,busy:()=>pending>0,cableDescription});
 let db=null, selection=new Set();
 let page='boxes',mode='grid',term='',where=0,kind='all',sort='number';
-let favoritesOnly=false,categoryFilter='',cableFilter=null;
+let favoritesOnly=false,missingOnly=false,categoryFilter='',cableFilter=null;
 let syncing=false, needsRead=false, denied=false, pending=0, queue=Promise.resolve();
 let toastTimer,active=null,back=null,stopCam=null;
-const loc=b=>db.places.find(p=>p.id===b.loc)?.name||'Ohne Ort';
+const loc=b=>placeOf(b)?.name||'Ohne Ort';
 const box=k=>db.boxes.find(b=>b.id===k);
 const title=b=>b.name||(b.items.length?'Kiste '+b.code:'Freie Kiste');
+const organization=createOrganization({inventory:()=>db,icon:I,escape:E,modal,select,write,detail,title,loc});
 const star='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 15 8.6 21.8 9.6 16.9 14.4 18 21 12 17.9 6 21 7.1 14.4 2.2 9.6 9 8.6Z"/></svg>';
 const howMany=n=>n===0?'Leer':n===1?'1 Eintrag':n+' Einträge';
 const count=n=>n===1?'1 Kiste':n+' Kisten';
@@ -32,6 +37,7 @@ const toast=m=>{clearTimeout(toastTimer);$('#toast').textContent=m;$('#toast').c
 function connectionIssue(message=''){
  const el=$('#connection');
  el.hidden=!message;
+ el.querySelector('[data-action="reconnect"]')?.remove();
  el.querySelector('span').textContent=message;
 }
 function handleDenial(error){
@@ -94,7 +100,15 @@ async function refresh(){
  }catch(error){
    if(denied||handleDenial(error))return;
    if(db===before&&!pending){
-     connectionIssue(db?'Verbindung unterbrochen. Der Bestand kann veraltet sein.':'Das Inventar konnte nicht geladen werden.');
+     if(mirrored)connectionIssue(error.status ? error.message : 'Hauptbestand nicht erreichbar. Prüfe, ob Sortlist läuft.');
+     else connectionIssue(db?'Verbindung unterbrochen. Der Bestand kann veraltet sein.':'Das Inventar konnte nicht geladen werden.');
+     if(mirrored&&Number.isSafeInteger(error.reconnect)&&error.reconnect>0){
+       needsRead=true;
+       const btn=document.createElement('button');
+       btn.className='link';btn.dataset.action='reconnect';btn.dataset.id=error.reconnect;
+       btn.textContent='Nach Wiederherstellung neu verbinden';
+       $('#connection').append(btn);
+     }
      if(!db)$('#main').textContent='';
    }
  }finally{syncing=false}
@@ -158,7 +172,7 @@ function write(method,path,data,record,done){
 }
 function resetFilter(){
  term='';where=0;kind='all';sort='number';
- favoritesOnly=false;categoryFilter='';cableFilter=null;
+ favoritesOnly=false;missingOnly=false;categoryFilter='';cableFilter=null;
 }
 function nav(k,m=false){
  if(k==='scan')return `<button class="mob-scan" data-action="scan"><span>${I('scan-qr-code',25)}</span>Scannen</button>`;
@@ -181,7 +195,7 @@ function render(){
  let numb=isBox?db.boxes.length:page==='items'?db.boxes.flatMap(b=>b.items).length:db.places.length;
  let action=isBox?'newbox':page==='places'?'newplace':isLabel?'print-preview':'newitem';
  let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'Druckvorschau':'Hinzufügen';
- let filt=where||kind!=='all'||sort!=='number';
+ let filt=where||missingOnly||kind!=='all'||sort!=='number';
  $('#main').innerHTML=`<div class="wrap content">
  <div class="heading"><h1>${pages[page][2]}${!isLabel?` <span>${numb}</span>`:''}</h1>
  <button class="primary" data-action="${action}" ${isLabel&&!selection.size?'disabled':''}>${I(isLabel?'printer':'plus',21)}${add}</button></div>
@@ -212,7 +226,7 @@ function visual(b,s=''){
 function card(b,matches){
  return `<article class="card">
  <button class="tile" data-action="box" data-id="${b.id}" aria-label="${b.code} ${E(title(b))} öffnen">
- ${visual(b)}<span class="code">${b.code}</span>
+ ${visual(b)}<span class="code">${colorDot(placeOf(b)?.color)}${b.code}</span>
  <div class="caption"><strong>${E(title(b))}</strong><div class="sub">${I('map-pin',16)}<span>${E(loc(b))}</span><em>·</em>${howMany(b.items.length)}</div>
  ${matches.length?`<div class="match">${I('search',14)}${E(matches[0].name)}${matches.length>1?' u. a.':''}</div>`:''}</div>
  </button><button class="qrbtn" data-action="qr" data-id="${b.id}" aria-label="QR-Code ${b.code}" title="QR-Code anzeigen">${I('qr-code',19)}</button>
@@ -254,6 +268,7 @@ function itemFilters(){
    </select>${I('chevron-down',16)}</div>
    <button class="outline ${cableFilter?'on':''}" data-action="cablefilter">${I('cable',18)}Kabelfinder</button>
  </div>
+ ${missingOnly?`<button class="chip cable-summary" data-action="clear-missing">Vermisst ${I('x',15)}</button>`:''}
  ${summary?`<button class="chip cable-summary" data-action="clearcable" aria-label="Kabelfilter entfernen, ${E(summary)}">${E(summary)}${I('x',15)}</button>`:''}`;
 }
 function cableDescription(a){
@@ -273,7 +288,7 @@ function results(){
   const cards=[];
   for(const b of list){
    if(kind!=='all'&&(kind==='full')!==!!b.items.length)continue;
-   const boxFields=[b.code,title(b),loc(b)];
+   const boxFields=[b.code,title(b),loc(b),b.stack||''];
    const hit=match(...boxFields);
    const matches=hit?[]:b.items.filter(a=>matchItem(match,a,...boxFields));
    if(hit||matches.length)cards.push(card(b,matches));
@@ -281,36 +296,38 @@ function results(){
   if(cards.length)html=`<div class="tiles ${mode}">${cards.join('')}</div>`;
  } else if(page==='items'){
   const items=list.flatMap(b=>b.items.filter(a=>
-    (!favoritesOnly||a.favorite)&&(!categoryFilter||itemCategory(a)===categoryFilter)&&
+    (!favoritesOnly||a.favorite)&&(!missingOnly||a.missing)&&(!categoryFilter||itemCategory(a)===categoryFilter)&&
     (kind==='all'||(kind==='counted')===(a.n!=null))&&
-    (!cableFilter||matchesCable(a,cableFilter))&&matchItem(match,a,b.code,b.name,loc(b))
+    (!cableFilter||matchesCable(a,cableFilter))&&matchItem(match,a,b.code,b.name,loc(b),b.stack||'')
   ).map(a=>[b,a]));
   items.sort(([,a],[,b])=>byFavorite(a,b)||(sort==='name'?byName(a.name,b.name):0));
   if(items.length)html=`<div class="rows">${items.map(([b,a])=>row(b,a,true)).join('')}</div>`;
  } else if(page==='places'){
   html=`<div class="locations">${db.places.map(p=>{
     const bs=db.boxes.filter(b=>b.loc===p.id);
-    return `<section class="location"><div class="inline"><div class="lead">${I('warehouse',24)}<div><h2>${E(p.name)}</h2><small>${p.prefix} · ${count(bs.length)} · ${howMany(bs.flatMap(b=>b.items).length)}</small></div></div><button class="icon" data-action="place" data-id="${p.id}" aria-label="Ort bearbeiten">${I('pencil',18)}</button></div>
+    return `<section class="location"><div class="inline"><div class="lead">${I('warehouse',24)}<div><h2>${colorDot(p.color)}${E(p.name)}</h2><small>${p.prefix} · ${count(bs.length)} · ${howMany(bs.flatMap(b=>b.items).length)}</small></div></div><button class="icon" data-action="place" data-id="${p.id}" aria-label="Ort bearbeiten">${I('pencil',18)}</button></div>
     <div class="tags">${bs.map(b=>`<button data-action="box" data-id="${b.id}" title="${E(title(b))}">${b.code}</button>`).join('')}</div>
+    ${bs.length?`<button class="outline" data-action="stacks" data-id="${p.id}">${I('layers',18)}Stapelansicht</button>`:''}
     <button class="outline" data-action="byplace" data-id="${p.id}">Kisten anzeigen</button></section>`}).join('')}</div>`;
  } else {
-  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b)}<div><strong>${b.code}</strong>${b.name.trim()?`<small>${E(b.name)}</small>`:'<small class="write-line" aria-label="Zum Beschriften"></small>'}</div></label>`).join('')}</div>`
+  html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b)}<div><strong>${colorDot(placeOf(b)?.color)}${b.code}</strong>${b.name.trim()?`<small>${E(b.name)}</small>`:'<small class="write-line" aria-label="Zum Beschriften"></small>'}</div></label>`).join('')}</div>`
  }
- const filtersActive=term.trim()||where||kind!=='all'||favoritesOnly||categoryFilter||cableFilter;
+ const filtersActive=term.trim()||where||kind!=='all'||favoritesOnly||missingOnly||categoryFilter||cableFilter;
  el.innerHTML=(where&&page!=='places'&&page!=='print'?`<button class="chip" data-action="clear">${I('map-pin',15)}${E(db.places.find(l=>l.id===where)?.name)}${I('x',15)}</button>`:'')+(html||`<div class="nothing">${I('package-search',40)}<h2>${filtersActive?'Keine Treffer':'Noch keine Einträge'}</h2><button class="link" data-action="${filtersActive?'clear':page==='items'?'newitem':'newbox'}">${filtersActive?'Suche und Filter zurücksetzen':page==='items'?'Gegenstand hinzufügen':'Kiste anlegen'}</button></div>`);
 }
 function row(b,a,all=false){
- const extra=all?[b.code,b.name,loc(b)].filter(Boolean).join(' · '):a.note;
- const meta=[a.category,cableDescription(a)].filter(Boolean).join(' · ');
+ const extra=all?[b.code,b.name,loc(b),b.stack&&b.stack+' · Position '+b.position].filter(Boolean).join(' · '):'';
+ const meta=all?[a.category,cableDescription(a)].filter(Boolean).join(' · '):a.category||cableDescription(a)||a.note;
  const favoriteLabel=a.favorite?'Aus Favoriten entfernen':'Zu Favoriten hinzufügen';
  const hasPhoto=typeof a.img==='string';
- const preview=hasPhoto?`<button type="button" class="thumbnail" data-action="preview" data-id="${b.id}" data-key="${a.id}" aria-label="Foto von ${E(a.name)} vergrößern"><img loading="lazy" decoding="async" src="${E(a.thumb)}" alt=""></button>`:'';
- const fallback=all?visual(b,'mini'):`<span class="itemicon">${I(['usb','cable','cable','plug','wrench','cpu'][Number(b.img)]||'package',21)}</span>`;
+ const preview=hasPhoto?`<button type="button" class="thumbnail" data-action="preview" data-id="${b.id}" data-key="${a.id}" aria-label="Foto von ${E(a.name)} vergrößern"><img loading="lazy" decoding="async" src="${E(a.thumb)}" ${all?'':`srcset="${E(a.img)} 2x"`} alt=""></button>`:'';
+ const fallback=hasPhoto?'':all?visual(b,'mini'):`<button class="no-photo" data-action="item" data-id="${b.id}" data-key="${a.id}" aria-label="Foto für ${E(a.name)} hinzufügen">${I('image-plus',36)}</button>`;
  return `<div class="row">
  <button class="favorite" data-action="favorite" data-id="${b.id}" data-key="${a.id}" aria-pressed="${!!a.favorite}" title="${favoriteLabel}" aria-label="${E(a.name)} · ${favoriteLabel}">${star}</button>
- ${preview}<button data-action="item" data-id="${b.id}" data-key="${a.id}" class="rowbody">
- ${hasPhoto?'':fallback}
- <div><b>${E(a.name)}</b>${meta?`<small class="item-meta">${E(meta)}</small>`:''}${extra?`<small>${E(extra)}</small>`:''}</div></button>
+ ${preview||(!all?fallback:'')}
+ <button data-action="item" data-id="${b.id}" data-key="${a.id}" class="rowbody">
+ ${all&&!hasPhoto?fallback:''}
+ <div>${a.missing?'<span class="missing">Vermisst</span>':''}<b>${E(a.name)}</b>${meta?`<small class="item-meta">${E(meta)}</small>`:''}${extra?`<small>${E(extra)}</small>`:''}</div></button>
  ${a.n==null?`<button class="uncounted" data-action="item" data-id="${b.id}" data-key="${a.id}" title="Menge optional">Ohne Menge</button>`:`<div class="step"><button aria-label="${E(a.name)} verringern" data-action="dec" data-id="${b.id}" data-key="${a.id}" ${a.n===0?'disabled':''}>${I('minus',16)}</button><button title="Menge eingeben" aria-label="${E(a.name)} ${a.n} Stück bearbeiten" data-action="item" data-id="${b.id}" data-key="${a.id}">${a.n}</button><button aria-label="${E(a.name)} erhöhen" data-action="inc" data-id="${b.id}" data-key="${a.id}" ${a.n>=99999?'disabled':''}>${I('plus',16)}</button></div>`}
  </div>`
 }
@@ -383,9 +400,11 @@ function detail(k,preserve=false){
  </div>`;
  active=k;
  modal('Kiste '+b.code,`
- <div class="hero">${visual(b,'medium')}<div><h3>${E(title(b))}</h3><div class="sub">${I('map-pin',16)}${E(loc(b))}</div></div></div>
+ <div class="hero">${visual(b,'medium')}<div><h3>${E(title(b))}</h3><div class="sub">${colorDot(placeOf(b)?.color)||I('map-pin',16)}${E(loc(b))}</div>
+ ${b.stack?`<button class="stack-link" data-action="stacks" data-id="${b.loc}">${I('layers',15)}${E(b.stack)} · Position ${b.position}</button>`:''}</div></div>
  <div class="pair"><button data-action="editbox" data-id="${k}" class="outline">${I('pencil',17)}Bearbeiten</button><button data-action="qr" data-id="${k}" class="outline">${I('qr-code',18)}QR-Code</button></div>
- <div class="sect"><h3>Inhalt <span>${b.items.length}</span></h3></div>
+ <div class="sect inline"><h3>Inhalt <span>${b.items.length}</span></h3>
+ ${b.items.length&&db.boxes.length>1?`<button class="link" data-action="move" data-id="${b.id}">${I('boxes',17)}Umpacken</button>`:''}</div>
  <div class="inside">${[...b.items].sort(byFavorite).map(a=>row(b,a)).join('')||'<p class="hint">In dieser Kiste ist noch nichts erfasst.</p>'}</div>`,null,addItem);
  if(scroll)D.querySelector('.sheetbody').scrollTop=scroll;
 }
@@ -465,6 +484,7 @@ function filter(){
  <label>Lagerort${select('loc',[[0,'Alle Lagerorte'],...byLoc()],where)}</label>
  <label>${page==='items'?'Menge':'Belegung'}${select('kind',page==='items'?[['all','Alle Gegenstände'],['counted','Mit Stückzahl'],['none','Ohne Stückzahl']]:[['all','Alle Kisten'],['full','Mit Inhalt'],['empty','Leere Kisten']],kind)}</label>
  <label>Reihenfolge${select('sort',[['number','Kistennummer'],['name','Name von A bis Z']],sort)}</label>
+ ${page==='items'?`<label class="check-line"><input type="checkbox" name="missing" ${missingOnly?'checked':''}>Nur vermisste Gegenstände</label>`:''}
  ${submit('Anwenden')}<button type="button" class="link" data-action="clear">Zurücksetzen</button></form>`)
 }
 
@@ -674,6 +694,8 @@ function setupCreation(form){
    D.setAttribute('aria-label',heading);
    form.elements.name.closest('label').hidden=multiple;
    form.querySelector('.photoform').hidden=multiple;
+   form.querySelector('.stack-fields').hidden=multiple;
+   form.elements.stack.disabled=form.elements.position.disabled=multiple;
    number.disabled=number.closest('.box-number').hidden=preview.hidden=multiple;
    batch.hidden=batch.disabled=!multiple;
    if(multiple)update();
@@ -712,7 +734,7 @@ function batchCreated(ids){
  $('#batch-print').onclick=()=>{selection=new Set(ids);toPage('print')};
 }
 
-function boxForm(k){
+function boxForm(k,editStack=false){
  const orig=box(k),b=orig||{id:null,name:'',loc:where||db.places[0].id,img:-1};
  modal(orig?b.code+' bearbeiten':'Neue Kiste',`<form id="boxform">
  ${orig?'':`<div class="box-mode" role="group" aria-label="Kisten anlegen">
@@ -727,11 +749,21 @@ function boxForm(k){
  </div>`}
  <div id="code-hint" class="number-preview" role="status"></div>
  ${orig?'':batchFields()}
+ <details class="stack-fields cable-details" ${editStack||b.stack?'open':''}>
+  <summary>${I('layers',18)}Stapel (optional)${I('chevron-down',17)}</summary>
+  <div class="stack-inputs">
+   ${field('stack','Stapel',b.stack,'z. B. Regal links','maxlength="45" list="stack-list" autocomplete="off"')}
+   <datalist id="stack-list"></datalist>
+   ${field('position','Position',b.position,'1','type="number" inputmode="numeric" min="1" max="999"')}
+  </div>
+  <small>Position 1 ist ganz unten. Leere beide Felder, um die Kiste aus dem Stapel zu nehmen.</small>
+ </details>
  ${photoField()}
  ${submit(orig?'Speichern':'Kiste anlegen')}
  ${orig&&!b.items.length?`<button type="button" class="link danger" data-action="delbox" data-id="${k}">Leere Kiste löschen</button>`:''}
- </form>`,orig?()=>detail(k):null);
+ </form>`,editStack?()=>organization.stacks(placeOf(b)):orig?()=>detail(k):null);
  const form=$('#boxform');
+ setupStack(form,db.boxes);
  const creation=orig?null:setupCreation(form);
  if(orig){
    form.elements.loc.onchange=()=>{
@@ -749,12 +781,19 @@ function boxForm(k){
    if(creation&&!form.querySelector('#box-batch').disabled)return creation.createBatch();
    const f=new FormData(form);
    const name=String(f.get('name')).trim();
-   const data={name,loc:Number(f.get('loc')),...photo()};
+   const stack=f.get('stack').trim(),position=f.get('position')?Number(f.get('position')):null;
+   if(Boolean(stack)!==(position!=null)){
+     form.querySelector('.stack-fields').open=true;
+     form.elements[stack?'position':'stack'].focus();
+     return fail('Gib Stapel und Position zusammen an oder lass beide leer.');
+   }
+   const data={name,loc:Number(f.get('loc')),stack,position,...photo()};
    if(creation)data.code=creation.selectedCode();
    write(orig?'PUT':'POST',orig?'boxes/'+k:'boxes',data,orig,savedId=>{
      if(!orig)selection.add(savedId);
      if(where&&where!==data.loc){where=0;render()}
-     detail(savedId);
+     if(editStack)organization.stacks(placeOf(box(savedId)));
+     else detail(savedId);
    });
  };
 }
@@ -830,7 +869,7 @@ function duplicateHints(form,photo){
      const button=e.target.closest('button[data-match]');
      if(!button||pending||save.disabled)return;
      const [b,a]=matches[button.dataset.match];
-     const extras=photo().img||['category','connector_a','connector_b','length_m','note']
+     const extras=photo().img||form.elements.missing.checked||['category','connector_a','connector_b','length_m','note']
        .some(key=>form.elements[key].value.trim());
      increaseStock(form,b,a,button,extras);
    };
@@ -847,6 +886,7 @@ function itemForm(k,itemId){
  ${field('qty','Stückzahl (optional)',a?(a.n??''):1,'Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
  ${itemFields(a)}
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
+ <label class="check-line"><input type="checkbox" name="missing" ${a?.missing?'checked':''}>Als vermisst markieren</label>
  ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
  </form>`,active?()=>detail(b.id):null);
  const form=$('#itemform');
@@ -862,7 +902,7 @@ function itemForm(k,itemId){
    if(length_cm===undefined)return;
    const connector_a=f.get('connector_a').trim(),connector_b=f.get('connector_b').trim();
    if([connector_a,connector_b].some(v=>v&&!normalize(v)))return fail('Gib für den Anschluss einen Namen ein, z. B. USB-C.');
-   const data={...fields,box:target.id,category:f.get('category').trim(),connector_a,connector_b,length_cm,...photo()};
+   const data={...fields,box:target.id,missing:f.has('missing'),category:f.get('category').trim(),connector_a,connector_b,length_cm,...photo()};
    write(a?'PUT':'POST',a?'items/'+a.id:'items',data,a,()=>{
      if(active||!a||target!==b)detail(target.id);
      else{close();toast('Gespeichert in '+target.code)}
@@ -875,11 +915,12 @@ function placeForm(n){
  modal(p?'Lagerort bearbeiten':'Neuer Lagerort',`<form id="placeform">
  ${field('name','Bezeichnung',p?.name,'z. B. Arbeitszimmer','required maxlength="45"')}
  <div class="number-preview">${p?'Aktuelles Kürzel · '+p.prefix+'. Bei einem neuen Kürzel ändern sich die Kistennummern.':'Kürzel aus dem ersten und letzten Wort, z. B. Dominik Keller → DK01.'}</div>
+ ${colorPicker(p?.color)}
  ${submit(p?'Speichern':'Lagerort anlegen')}${del?'<button type="button" class="link danger" data-action="delplace" data-id="'+n+'">Ort löschen</button>':''}</form>`);
  $('#placeform').onsubmit=e=>{
   e.preventDefault();const name=String(new FormData(e.target).get('name')).trim();
   if(!name)return fail('Bitte gib eine Bezeichnung ein.');
-  write(p?'PUT':'POST',p?'places/'+p.id:'places',{name},p,()=>{
+  write(p?'PUT':'POST',p?'places/'+p.id:'places',{name,color:e.target.elements.color.value},p,()=>{
     close();toast('Lagerort gespeichert');
   });
  };
@@ -888,10 +929,21 @@ function confirmDialog(title,text,yes,fn,cancel){
  modal(title,`<p class="hint">${E(text)}</p><div class="pair"><button class="outline" id="cancel">Abbrechen</button><button class="primary warn" id="confirm">${E(yes)}</button></div>`);
  $('#cancel').onclick=()=>{if(!pending)cancel()};$('#confirm').onclick=fn;
 }
+async function whileBusy(task,...args){
+ pending++;
+ try{return await task(...args)}
+ finally{pending--}
+}
 function about(){
  modal('Über Sortlist',`<div class="about">
- <img src="./assets/mark.svg" width="50" height="51" alt=""><h3>Gemeinsames Inventar</h3>
- <p>Kisten, Fotos und Stückzahlen werden zentral in Sortlist gespeichert. Andere Geräte übernehmen Änderungen nach wenigen Sekunden.</p>
+ <img src="./assets/mark.svg" width="50" height="51" alt="">
+ ${mirrored?`<h3>Hauptbestand im Test</h3>
+ <p>Neue Einträge aus Sortlist erscheinen automatisch. Deine Änderungen bleiben in Sortlist Test.</p>`:
+ `<h3>${panel?'Eigener Testbestand':'Gemeinsames Inventar'}</h3>
+ <p>${panel?'Dieser Bestand bleibt vom Hauptbestand getrennt.':'Kisten, Fotos und Stückzahlen werden zentral in Sortlist gespeichert. Andere Geräte übernehmen Änderungen nach wenigen Sekunden.'}</p>`}
+ <button class="outline wide" data-action="csv">${I('file-down',18)}CSV-Sicherung</button>
+ ${panel?`<button class="outline wide" data-action="switch-inventory">${mirrored?'Eigenen Testbestand öffnen':'Hauptbestand im Test öffnen'}</button>`:''}
+ ${mirrored?'<button class="outline wide danger" data-action="reset-mirror">Teständerungen zurücksetzen</button>':''}
  <p>Scanne einen Sortlist-Code oder gib die Kistennummer ein. Die Etiketten enthalten keine Inventardaten.</p>
  <button class="outline wide" data-action="refresh">${I('rotate-ccw',17)}Jetzt aktualisieren</button></div>`)
 }
@@ -971,6 +1023,16 @@ function toPage(k){close();resetFilter();page=k;render();window.scrollTo(0,0)}
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-action]');if(!btn)return;
  const {action,id:k,key:ix}=btn.dataset;
+ if(action==='reconnect'&&mirrored&&!pending){
+   if(!window.confirm('Nur nach einer Wiederherstellung der Haupt-App. Alle Teständerungen am Hauptbestand und der Test-Papierkorb werden gelöscht. Alte Testetiketten werden ungültig. Neu verbinden?'))return;
+   try{await whileBusy(reconnectSource,Number(k));location.reload()}
+   catch(error){if(!handleDenial(error))connectionIssue('Bitte prüfe die Verbindung und lade erneut.')}
+   return;
+ }
+ if(action==='switch-inventory'&&panel&&!pending){
+   try{switchInventory()}catch{fail('Bitte erlaube die Speicherung der Ansicht im Browser.')}
+   return;
+ }
  if(action==='refresh'&&!pending){
    if(denied){denied=false;refresh();return}
    close();refresh();return;
@@ -983,6 +1045,10 @@ document.addEventListener('click',async e=>{
   case 'box':detail(k);break;
   case 'qr':showCode(k);break;
   case 'filter':filter();break;
+  case 'move':organization.move(b);break;
+  case 'stacks':organization.stacks(db.places.find(p=>p.id===Number(k)));break;
+  case 'edit-stack':boxForm(k,true);break;
+  case 'clear-missing':missingOnly=false;render();break;
   case 'favorites':
    favoritesOnly=!favoritesOnly;
    btn.setAttribute('aria-pressed',favoritesOnly);
@@ -1002,6 +1068,17 @@ document.addEventListener('click',async e=>{
   case 'clear':resetFilter();close();render();break;
   case 'byplace':toPage('boxes');where=Number(k);render();break;
   case 'about':about();break;
+  case 'csv':
+   openCsv({icon:I,escape:E,modal,back:about,download:downloadCsv,downloadSource:mirrored?downloadSource:null,
+     preview:file=>whileBusy(previewCsv,file),commit:(file,v)=>whileBusy(importCsv,file,v),
+     apply:applyInventory,handleDenial,close,toast});break;
+  case 'reset-mirror':
+   if(mirrored)confirmDialog('Teständerungen löschen?',
+     'Alle Änderungen am eingeblendeten Hauptbestand werden für alle Testgeräte entfernt, auch Testfotos und Test-Papierkorb. Der Hauptbestand und dein bisheriger eigener Testbestand bleiben erhalten.',
+     'Zurücksetzen',()=>write('POST','reset',{},{rev:db.version},()=>{
+       clearUndo();close();toast('Teständerungen zurückgesetzt');
+     }),about);
+   break;
   case 'trash':clearUndo();trash.open();break;
   case 'close':close();break;
   case 'back':if(back)back();else close();break;
@@ -1063,7 +1140,7 @@ function updateLabelSelection(){
 document.addEventListener('input',e=>{if(e.target.id==='q'){term=e.target.value;results()}});
 document.addEventListener('submit',e=>{
  if(e.target.id!=='filters')return;e.preventDefault();
- const f=new FormData(e.target);where=Number(f.get('loc'));kind=f.get('kind');sort=f.get('sort');close();render();
+ const f=new FormData(e.target);where=Number(f.get('loc'));kind=f.get('kind');sort=f.get('sort');missingOnly=f.has('missing');close();render();
 });
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!D.open&&!viewer.open&&!e.ctrlKey&&!e.metaKey&&$('#q')&&document.activeElement!==$('#q')){e.preventDefault();$('#q').focus()}});
 D.addEventListener('cancel',e=>{
@@ -1094,10 +1171,15 @@ window.addEventListener('pagehide',()=>{if(stopCam)close()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 window.addEventListener('online',refresh);
 window.addEventListener('pageshow',()=>{placeUndo();refresh()});
+if(mirrored)$('#connection').insertAdjacentHTML('beforeend','<button class="link" data-action="switch-inventory">Eigenen Testbestand öffnen</button>');
 setInterval(refresh,5000);
-subscribeToBoxes((slug,id)=>{
- appSlug=slug;
+subscribeToBoxes((slug,id,testBox)=>{
+ appSlug=mirrored?{slug,mirror:true}:slug;
  if(!id)return;
+ if(testBox!==mirrored){
+   toast('Dieses Etikett gehört zu einem anderen Bestand.');
+   return;
+ }
  requestedBox=id;
  refresh();
 });

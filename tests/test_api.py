@@ -321,6 +321,74 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual([p["id"] for p in state["places"]], [1])
         self.assertNotIn("K02", [b["id"] for b in state["boxes"]])
 
+    def test_stack_positions_are_unique_per_place_and_survive_legacy_edits(self):
+        data = {"loc": 1, "name": "", "stack": "  Süd ", "position": 1}
+        key, state = self.write("POST", "boxes", data)
+        first = find(state["boxes"], key)
+        self.assertEqual((first["stack"], first["position"]), ("Süd", 1))
+        clash = {**data, "stack": "SU\u0308D"}
+        self.write("POST", "boxes", clash, status=409)
+        self.write("PUT", "boxes/K01", clash, find(state["boxes"], "K01"), status=409)
+        for invalid in ({"stack": "  "}, {"stack": "a" * 46}, {"position": None}, {"position": True},
+                        {"position": 0}, {"position": 1000}, {"position": "1"}):
+            self.write("POST", "boxes", {**data, **invalid}, status=422)
+        self.assertEqual(self.read(), state)
+        _, state = self.write("PUT", f"boxes/{key}", {"loc": 1, "name": "USB"}, first)
+        current = find(state["boxes"], key)
+        self.assertEqual((current["stack"], current["position"]), ("Süd", 1))
+        other, state = self.write("POST", "boxes", {**clash, "position": 2})
+        self.assertEqual(find(state["boxes"], other)["stack"], "Süd")
+        loc, _ = self.write("POST", "places", {"name": "Regal"})
+        self.write("POST", "boxes", {**data, "loc": loc})
+        self.write("PUT", f"boxes/{key}", {**data, "loc": loc}, current, status=409)
+        _, state = self.write("PUT", f"boxes/{key}", {"loc": loc, "name": "USB"}, current)
+        moved = find(state["boxes"], key)
+        self.assertEqual((moved["loc"], moved["stack"], moved["position"]), (loc, "", None))
+        self.write("POST", "boxes", data)
+
+    def test_color_and_missing_preserve_old_clients_and_allow_explicit_clearing(self):
+        loc, state = self.write("POST", "places", {"name": "Regal", "color": "teal"})
+        _, state = self.write("PUT", f"places/{loc}", {"name": "Regal oben"}, find(state["places"], loc))
+        place = find(state["places"], loc)
+        self.assertEqual(place["color"], "teal")
+        self.write("PUT", f"places/{loc}", {"name": "Regal", "color": "invalid"}, place, status=422)
+        _, state = self.write("PUT", f"places/{loc}", {"name": "Regal", "color": ""}, place)
+        self.assertEqual(find(state["places"], loc)["color"], "")
+        self.write("POST", "items", {**ITEM, "missing": 1}, status=422)
+        key, state = self.write("POST", "items", {**ITEM, "missing": True})
+        _, state = self.write("PUT", f"items/{key}", ITEM, item_in(state, "K01", key))
+        item = item_in(state, "K01", key)
+        self.assertIs(item["missing"], True)
+        _, state = self.write("PUT", f"items/{key}", {**ITEM, "missing": False}, item)
+        self.assertIs(item_in(state, "K01", key)["missing"], False)
+
+    def test_repack_is_atomic_on_conflict_and_keeps_identity_photos_and_counts(self):
+        self.write("POST", "items", {**ITEM, **CABLE, "img": jpeg(), "missing": True})
+        self.write("POST", "items", {**ITEM, "n": None})
+        _, state = self.write("POST", "items", {**ITEM, "box": "K02"})
+        first, second = find(state["boxes"], "K01")["items"]
+        existing, = find(state["boxes"], "K02")["items"]
+        selected = [{"id": item["id"], "rev": item["rev"]} for item in (first, second)]
+        move = {"source": "K01", "target": "K02", "items": selected}
+        for invalid in ({"items": []}, {"items": selected * 2}, {"target": "K01"},
+                        {"items": [{"id": first["id"], "rev": True}]}):
+            self.write("POST", "items/move", {**move, **invalid}, status=422)
+        self.write("POST", "items/move", {**move, "target": "K99"}, status=404)
+        self.write("POST", "items/move", {**move, "source": "K03"}, status=412)
+        self.assertEqual(self.read(), state)
+        _, state = self.write("PUT", f"items/{second['id']}", {**ITEM, "n": None}, second)
+        self.write("POST", "items/move", move, status=412)
+        self.assertEqual(self.read(), state)
+        second = item_in(state, "K01", second["id"])
+        selected[1]["rev"] = second["rev"]
+        target, after = self.write("POST", "items/move", move)
+        self.assertEqual((target, after["version"]), ("K02", state["version"] + 1))
+        self.assertFalse(find(after["boxes"], "K01")["items"])
+        self.assertEqual(item_in(after, target, existing["id"]), existing)
+        for item in (first, second):
+            self.assertEqual(item_in(after, target, item["id"]), {**item, "rev": item["rev"] + 1})
+        self.assertEqual(self.client.get(first["img"]).status_code, 200)
+
     def test_old_edit_or_delete_cannot_replace_a_new_quantity(self):
         key, before = self.write("POST", "items", ITEM)
         path = f"items/{key}"
@@ -466,7 +534,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(client.get(box["img"]).content, box_photo)
             item = item_in(migrated, "K01", 7)
             self.assertEqual(item, {"id": 7, "name": "HDMI-Kabel", "n": 3, "note": "2 m",
-                                    "rev": 4, "img": -1, "thumb": -1, **EMPTY_DETAILS})
+                                    "rev": 4, "img": -1, "thumb": -1, "missing": False, **EMPTY_DETAILS})
             saved = client.put("/api/items/7", json={**ITEM, "img": jpeg()}, headers=match(item))
             self.assertEqual(saved.status_code, 200, saved.text)
         with TestClient(create_app(path), client=SUPERVISOR) as reopened:

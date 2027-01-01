@@ -55,6 +55,19 @@ test('App-Link öffnet die feste ID im eigenen Bestand, auch nach Umzug und Umbe
   }
 })
 
+test('Testetiketten verwechseln gleich nummerierte Kisten in beiden Ansichten nicht', async () => {
+  const slug = '5ce245ea_sortlist'
+  const test = {slug, mirror:true}
+  const pdf = await buildLabels(['K01'], defaultFormat, 0, test).text()
+  const [, path] = pdf.match(/ cm\n([\s\S]*?)\nf\nQ\n/)
+  const payload = readQR(path)
+  assert.equal(payload, 'homeassistant://navigate/app/5ce245ea_sortlist/test-box/K01')
+  assert.equal(scannedId(payload, test), 'K01')
+  assert.equal(scannedId(payload, slug), null)
+  assert.equal(scannedId(payload.replace('test-box','box'), test), null)
+  assert.equal(scannedId('sortlist:v1:K01', test), null)
+})
+
 test('Scanner akzeptiert alte Etiketten, verwirft fremde Links und ungültige Kennungen', () => {
   const slug = '5ce245ea_sortlist'
   const prefix = 'homeassistant://navigate/app/' + slug + '/box/'
@@ -76,6 +89,20 @@ test('Das Etikett zeigt die Nummer am Lagerort, der QR-Code behält die Kisten-I
     const [, path] = pdf.match(/ cm\n([\s\S]*?)\nf\nQ\n/)
     assert.equal(readQR(path), 'sortlist:v1:K11')
   }
+})
+
+test('Nur eine gewählte Lagerortfarbe ergänzt den Druck, auch auf einem gemischten Bogen', async () => {
+  const boxes = [
+    { id: 'K01', code: 'DK01', color: 'blue' },
+    { id: 'K02', code: 'W01', name: 'Audio', color: 'red' },
+    { id: 'K03', code: 'B01', color: '' },
+    { id: 'K04', code: 'B02', color: 'constructor' }
+  ]
+  const stream = async selection => (await buildLabels(selection).text()).match(/^stream\n([\s\S]*?)endstream/m)[1]
+  const printed = await stream(boxes)
+  const marks = /^([\d. ]+) rg\n[\d. ]+ re f\n/gm
+  assert.deepEqual([...printed.matchAll(marks)].map(m => m[1]), ['0.1882 0.3608 0.9529', '0.8392 0.2235 0.2588'])
+  assert.equal(printed.replace(marks, ''), await stream(boxes.map(({id, code, name}) => ({id, code, name}))))
 })
 
 test('Eigener Name oder Schreiblinie unter der Nummer, unabhängig vom Inhalt', async () => {
@@ -200,7 +227,7 @@ test('Alle Vorlagen, schmale und kleine Etiketten lassen QR-Rand und Platz für 
   const sizes = [...formats, ...[[16, 16], [16, 80], [25.6, 16], [100, 16]].map(([width, height]) =>
     ({ paperWidth: width, paperHeight: height, width, height, rows: 1, columns: 1, gapX: 0, gapY: 0, top: 0, left: 0 }))]
   for (const layout of sizes) for (const slug of [null, '5ce245ea_sortlist']) {
-    const pdf = await buildLabels(['K99999'], layout, 0, slug).text()
+    const pdf = await buildLabels([{id: 'K99999', code: 'K99999', color: 'blue'}], layout, 0, slug).text()
     if (/^(Avery|HERMA)/.test(layout.name)) assert.doesNotMatch(pdf, / re S/)
     const [, step, x, y, path] = pdf.match(/([\d.]+) ([\d.]+) ([\d.]+) cm\n([\s\S]*?)\nf\nQ/)
     const [, font, tx, ty] = pdf.match(/\/F1 ([\d.]+) Tf\n0 Tc\n1 0 0 1 ([\d.]+) ([\d.]+) Tm\n\(K99999\) Tj/)
@@ -208,6 +235,10 @@ test('Alle Vorlagen, schmale und kleine Etiketten lassen QR-Rand und Platz für 
     const bottom = paperHeight - top - height
     const modules = 1 + Math.max(...[...path.matchAll(/^(\d+) (\d+) (\d+) 1 re$/gm)].map(run => +run[2]))
     const qrRight = mm(x) + (modules + 4) * mm(step)
+    const [mx, my, mw, mh] = pdf.match(/^([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re f$/m).slice(1).map(mm)
+    assert.ok(mx >= left && mx + mw <= left + width && my >= bottom && my + mh <= bottom + height)
+    assert.ok(mx >= qrRight || my + mh <= mm(y) - 4 * mm(step))
+    assert.ok(mx + mw <= mm(tx) || my >= mm(ty) + 0.73 * mm(font))
     assert.ok(mm(x) - 4 * mm(step) >= left && qrRight <= left + width)
     assert.ok(mm(y) - 4 * mm(step) >= bottom && mm(y) + (modules + 4) * mm(step) <= bottom + height)
     assert.ok(mm(tx) >= left && mm(tx) + 3.51 * mm(font) <= left + width)

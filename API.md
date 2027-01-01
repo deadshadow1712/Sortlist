@@ -1,4 +1,4 @@
-# Sortlist-API · 0.5.3.1
+# Sortlist-API · 0.6.0
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
@@ -42,13 +42,24 @@ Sortlist vergibt in aufsteigender Reihenfolge die niedrigsten freien Nummern. Se
 
 Der Server speichert alle Kisten gemeinsam und erhöht die Bestandsversion einmal. `ids` enthält die festen Kisten-IDs in der Reihenfolge von `names`. Hat sich die nächste Nummer seit der Vorschau geändert oder reichen die freien IDs nicht aus, liefert die API HTTP 409. Es wird keine Kiste angelegt. Lade den Bestand neu und prüfe die Nummern vor dem nächsten Versuch.
 
+## Lagerortfarbe und Stapel
+
+Bei einem Lagerort ist `color` optional. Erlaubt sind `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `purple`, `pink` und `""` für keine Farbe. Bei einem Update ohne dieses Feld bleibt die bisherige Farbe erhalten.
+
+Sende bei einzelnen Kisten `stack` (maximal 45 Zeichen) und `position` (ganze Zahl von 1 bis 999) zusammen, etwa `{"loc":1,"name":"Kabel","stack":"Regal links","position":2}`. Position 1 ist unten. Innerhalb eines Lagerorts und Stapels muss die Position frei sein, sonst folgt HTTP 409. Bei einem Update ohne beide Felder bleibt die Zuordnung am selben Ort erhalten. Beim Ortswechsel entfällt sie. Mit `"stack":"","position":null` löst du die Zuordnung.
+
+## Umpacken
+
+`POST ./api/items/move` verschiebt 1 bis 1000 ganze Einträge in einer Transaktion. Verwende die festen Kisten-IDs und die aktuelle `rev` jedes Gegenstands, beispielsweise `{"source":"K01","target":"K02","items":[{"id":7,"rev":2},{"id":9,"rev":1}]}`. Der Server gibt die ID der Zielkiste und den neuen Bestand zurück. Die Revision jedes verschobenen Eintrags steigt um eins. Bei identischer Quelle und Zielkiste oder doppelter Auswahl folgt HTTP 422, bei fehlender Kiste HTTP 404. Ist ein Eintrag veraltet, gelöscht oder nicht in der Quellkiste, folgt HTTP 412. In allen Fehlerfällen bleibt die gesamte Auswahl unverändert.
+
 ## Favoriten, Kategorien und Kabel
 
-Jeder Gegenstand enthält die folgenden fünf Felder. Beim Anlegen sind sie optional. Lässt du ein Feld beim Bearbeiten mit `PUT ./api/items/{id}` weg, bleibt sein Wert erhalten. Sende den Standardwert, um das Feld zurückzusetzen.
+Jeder Gegenstand enthält die folgenden Felder. Beim Anlegen sind sie optional. Lässt du ein Feld beim Bearbeiten mit `PUT ./api/items/{id}` weg, bleibt sein Wert erhalten. Sende den Standardwert, um das Feld zurückzusetzen.
 
 | Feld | Inhalt | Standardwert |
 | --- | --- | --- |
 | `favorite` | Gemeinsamer Favorit für alle Geräte, `true` oder `false` | `false` |
+| `missing` | Als vermisst markiert, unabhängig von der Stückzahl | `false` |
 | `category` | Kategorie mit maximal 45 Zeichen | `""` |
 | `connector_a`, `connector_b` | Anschlüsse mit je maximal 40 Zeichen, z. B. `"USB-C"` und `"HDMI"` | jeweils `""` |
 | `length_cm` | Länge in ganzen Zentimetern von 1 bis 999999, z. B. `200` für 2 m | `null` |
@@ -86,3 +97,20 @@ Beide Schreibaktionen im Papierkorb benötigen nur die eindeutige Papierkorb-ID,
 Bei 404 fehlt der Datensatz. Bei 409 widerspricht die Änderung dem Bestand, etwa beim Löschen einer befüllten Kiste. 428 bedeutet, dass `If-Match` fehlt. 412 meldet eine veraltete Bearbeitung. Lies den Bestand dann erneut und prüfe die Änderungen vor dem nächsten Speichern. 422 kennzeichnet ungültige Eingaben.
 
 Bei abgebrochener Verbindung können Änderungen bereits gespeichert sein. Wiederhole eine Mengenänderung oder Neuanlage erst nach Prüfung des aktuellen Bestands.
+
+## Sortlist CSV v1
+
+Das [feste CSV-Format](CSV.md) ist unabhängig von der App-Version. Die folgenden CSV-Anfragen nutzen dieselben Zugriffskontrollen wie der Bestand.
+
+- `GET ./api/csv` liefert die aktive Ansicht als UTF-8-Datei mit BOM und Semikolon.
+- `POST ./api/csv/preview` erwartet die unveränderten Dateibytes mit `Content-Type: text/csv` und höchstens 8 MiB. Es prüft die Einfuhr in einer zurückgerollten Transaktion. `places`, `boxes` und `items` zählen neue Einträge. `skipped` zählt bereits vorhandene Einträge. `starter` kennzeichnet den Ersatz des unberührten Startbestands.
+- `POST ./api/csv/import` erwartet dieselbe Datei und die `version` der Vorschau im Header `If-Match`, z. B. `"42"`. Der Server prüft erneut und liefert zusätzlich `inventory`. Veraltete Vorschauen führen zu HTTP 412. Ein Konflikt bricht den ganzen Import ab.
+
+## Hauptbestand im Test
+
+Nur das generierte Paket aus `ha-test` aktiviert zusätzlich `./mirror/api/`. Dieser Bereich verwendet eine separate Arbeitsansicht und dieselben Bearbeitungsrouten. `./api/` bleibt für den bisherigen eigenen Bestand reserviert. Die Testansicht sendet ausschließlich GET-Anfragen an die Haupt-App. Ihr Browser ermittelt die Adresse über Home Assistant für den festen Sortlist-Slug. Bilder werden anhand geprüfter IDs im Browser geladen. Der Testserver erhält keine Ingress-Adresse und startet keine ausgehende Verbindung.
+
+- `POST ./mirror/api/source` nimmt den aktuellen JSON-Bestand der Haupt-App ohne Bilddaten an, maximal 8 MiB. Die Antwort enthält den zusammengesetzten Bestand samt `source_version`. Ohne geladene Quelle liefern die Bearbeitungsrouten HTTP 428. Veraltete Quellen werden abgelehnt. Nach erfolgreicher Übernahme prüft die Oberfläche beide Bestandsversionen mit ETags.
+- `GET ./mirror/api/csv/source` exportiert die unveränderte Quelle. `GET ./mirror/api/csv` exportiert die Testansicht. Die CSV-Schreibrouten verändern nur Testdaten.
+- `POST ./mirror/api/reset` mit `{}` und der Version der Testansicht als `If-Match` verwirft alle Teständerungen am eingeblendeten Bestand inklusive Test-Papierkorb. Bei einer älteren Quellversion erlaubt `POST ./mirror/api/reconnect` nach Bestätigung eine neue Zuordnung. Body ist die ältere Quelle, `If-Match` enthält den in `X-Sortlist-Reconnect` gemeldeten Teststand. Die bisherigen Kennungen werden nicht erneut vergeben.
+- Ein Testetikett verwendet für die Ansicht mit Hauptbestand den Pfad `/test-box/K01`. Der eigene Testbestand und Sortlist behalten `/box/K01`. Teständerungen gelangen auch beim Veröffentlichen des Codes nicht in die Haupt-App.

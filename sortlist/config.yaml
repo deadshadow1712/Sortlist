@@ -1,6 +1,6 @@
 name: Sortlist
 slug: sortlist
-version: "0.5.3.1"
+version: "0.6.0"
 description: Kisten und Gegenstände mit Fotos erfassen, per QR-Code finden und Stückzahlen gemeinsam verwalten.
 url: https://github.com/deadshadow1712/Sortlist
 arch:
