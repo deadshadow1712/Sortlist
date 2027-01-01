@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import categories, trash
+from . import categories, markers, trash
 from . import database as db
 
 Id = Annotated[int, Field(ge=1, le=2**53-1)]
@@ -132,6 +132,7 @@ def working_copy(path):
         for event, ref in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")]:
             c.execute(f"""CREATE TEMP TRIGGER track_{event}_{table} AFTER {event} ON {table}
                           BEGIN INSERT OR IGNORE INTO touched VALUES ('{table}', {ref}.id); END""")
+    markers.initialize(c, layer=True)
     c.source_version, c.photos = None, {}
     return c
 
@@ -227,7 +228,7 @@ def merge_categories(c, source, base, rows):
             item["category"] = names[token] if token else ""
 
 
-def fill(c, rows, rev):
+def fill(c, rows, rev, photos):
     # A test-only place can be in the bin across a restart, so its prefix
     # may not be present in the new in-memory number series yet.
     c.execute("INSERT OR IGNORE INTO number_series SELECT prefix,0 FROM trash WHERE kind='place'")
@@ -261,6 +262,7 @@ def fill(c, rows, rev):
                      connector_a,connector_b,length_cm) VALUES (:id,:rev,:box_id,:name,:quantity,
                      :note,:favorite,:missing,:category,:connector_a,:connector_b,:length_cm)""",
                   (dict(row, id=ident, rev=rev) for ident, row in rows["items"].items()))
+    markers.reconcile(c, photos)
     c.execute("DELETE FROM touched WHERE kind!='categories'")
 
 
@@ -320,8 +322,11 @@ class Mirror:
                 raise HTTPException(428, "Bitte lade den Hauptbestand erneut.")
             with c:
                 c.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                previous = db.version(c) if write and not internal else None
                 yield c
-                if write and not internal and c.execute("SELECT 1 FROM touched").fetchone():
+                # A marker-only edit changes the inventory version without
+                # touching any of the rows in the in-memory source.
+                if previous is not None and (db.version(c) != previous or c.execute("SELECT 1 FROM touched").fetchone()):
                     persist(c, self.base)
 
     def sync(self, source, reset=None):
@@ -345,13 +350,13 @@ class Mirror:
                         # Keep sequence high-water marks so old test labels cannot
                         # open an unrelated box in a restored inventory.
                         c.execute("DELETE FROM links")
-                    for table in ("changes", "item_photos", "hidden", "trash", "category_names"):
+                    for table in ("changes", "item_photos", "hidden", "trash", "category_names", "box_markers"):
                         c.execute(f"DELETE FROM {table}")
                 base, photos = flatten(c, source)
                 rev = db.version(c) + 1
                 rows = combine(c, base)
                 merge_categories(c, source, base, rows)
-                fill(c, rows, rev)
+                fill(c, rows, rev, photos)
                 c.execute("UPDATE inventory SET version=?", (rev,))
                 c.execute("INSERT OR REPLACE INTO state VALUES ('source',?)", (source.version,))
                 persist(c, base)

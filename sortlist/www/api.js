@@ -41,6 +41,8 @@ async function request(path, method, headers, body) {
       if (!Array.isArray(data?.entries) || !Number.isFinite(data.server_time)) throw new Error('Ungültige Antwort');
       return data;
     }
+    if (method === 'GET' && path.endsWith('/markers') &&
+        Array.isArray(data?.markers) && Number.isSafeInteger(data.version)) return data
     if (path === 'backups' && Array.isArray(data?.entries)) return data
     if (path === 'csv/preview' && Number.isSafeInteger(data?.version)) return data
     const inventory = method === 'GET' || path === 'source' || path === 'reconnect' ? data : data?.inventory;
@@ -94,6 +96,7 @@ export function writeInventory(method, path, body, rev) {
   return request(path, method, headers, JSON.stringify(body));
 }
 
+export const readMarkers = id => request('boxes/' + encodeURIComponent(id) + '/markers', 'GET', {})
 export const downloadCsv = () => request('csv', 'GET', {})
 export async function downloadSource() {
   if (!mirrored) throw new Error()

@@ -22,6 +22,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import database as db
+from . import markers
 from . import backups, categories, csv_backup, trash
 from .mirror import Mirror, Source
 
@@ -237,7 +238,7 @@ def browser_headers():
             "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'none'"
         ),
         "Cross-Origin-Resource-Policy": "same-origin",
-        "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+        "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
     }
@@ -418,6 +419,23 @@ def build_app(db_path, ingress, mirror, stores, *, layer=False):
             response.headers["ETag"] = etag
             return db.snapshot(conn)
 
+    @app.get("/api/boxes/{code}/markers")
+    def box_markers(code: str):
+        key = number(code)
+        with transaction() as conn:
+            ensure_record(conn, "boxes", key)
+            return {"version": db.version(conn), "markers": markers.read(conn, key)}
+
+    @app.put("/api/boxes/{code}/markers")
+    def replace_markers(code: str, data: markers.Positions, revision: Revision):
+        key = number(code)
+        with transaction(write=True) as conn:
+            ensure_record(conn, "boxes", key)
+            if revision != f'"{db.version(conn)}"':
+                raise HTTPException(412, "Der Bestand hat sich geändert. Bitte öffne die Draufsicht erneut.")
+            markers.replace(conn, key, data.markers)
+            return db.result(conn, code)
+
     @app.get("/api/boxes/{code}/photo")
     def photo(code: str):
         with transaction() as conn:
@@ -508,6 +526,7 @@ def build_app(db_path, ingress, mirror, stores, *, layer=False):
             if box.img is not None:
                 if layer:
                     conn.hide_photo("boxes", key)
+                conn.execute("DELETE FROM box_markers WHERE box_id=?", (key,))
                 conn.execute("UPDATE boxes SET photo=? WHERE id=?", (photo, key))
             return db.result(conn, code)
 
@@ -559,6 +578,7 @@ def build_app(db_path, ingress, mirror, stores, *, layer=False):
                                      ((target, item.id, source, item.rev) for item in move.items))
             if moved.rowcount != len(move.items):
                 raise HTTPException(412, "Die Auswahl hat sich geändert. Es wurde nichts umgepackt.")
+            conn.executemany("DELETE FROM box_markers WHERE item_id=?", ((i.id,) for i in move.items))
             return db.result(conn, move.target)
 
     @app.put("/api/items/{item_id}")
@@ -577,6 +597,7 @@ def build_app(db_path, ingress, mirror, stores, *, layer=False):
                 f"UPDATE items SET box_id=?, name=?, quantity=?, note=?, rev=rev+1{extra} WHERE id=?",
                 (key, item.name, item.n, item.note, *(getattr(item, name) for name in fields), item_id),
             )
+            conn.execute("DELETE FROM box_markers WHERE item_id=? AND box_id<>?", (item_id, key))
             if item.img is not None:
                 if layer:
                     conn.hide_photo("items", item_id)
@@ -594,6 +615,7 @@ def build_app(db_path, ingress, mirror, stores, *, layer=False):
     def delete_item(item_id: int, revision: Revision):
         with transaction(write=True) as conn:
             ensure_record(conn, "items", item_id, revision)
+            conn.execute("DELETE FROM box_markers WHERE item_id=?", (item_id,))
             return trash.archive(conn, "item", item_id)
 
     @app.get("/api/trash")
