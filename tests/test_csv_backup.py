@@ -52,6 +52,18 @@ class CSVBackup(unittest.TestCase):
         self.assertEqual(self.load(V1), dict(places=0, boxes=0, items=0, skipped=4, starter=False))
         self.assertEqual(db.snapshot(self.conn), state)
 
+    def test_category_spelling_is_matched_before_duplicate_check(self):
+        self.load(V1)
+        state = db.changed_snapshot(self.conn)
+        self.assertEqual(state["categories"], ["Zubehör"])
+        alias = V1.replace("Zubehör".encode(), b"ZUBEHOER")
+        self.assertEqual(self.load(alias)["skipped"], 4)
+        extra = V1.replace("Zubehör".encode(), b"HDMI")
+        self.assertEqual(self.load(extra, preview=True)["items"], 2)
+        self.assertEqual(db.snapshot(self.conn), state)
+        self.assertEqual(self.load(extra)["items"], 2)
+        self.assertCountEqual(db.snapshot(self.conn)["categories"], ["Zubehör", "HDMI"])
+
     def test_read_only_source_matches_database_bytes_without_test_edits(self):
         self.load(V1)
         state = db.changed_snapshot(self.conn)

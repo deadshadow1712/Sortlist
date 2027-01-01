@@ -14,6 +14,8 @@ Scanne [neue QR-Etiketten](sortlist/DOCS.md#kiste-mit-dem-handy-öffnen) mit der
 
 Mit [Favoriten, eigenen Kategorien, der Suche mit Synonymen und dem Kabelfinder](sortlist/DOCS.md#gegenstände-finden) findest du deine Gegenstände. Wähle etwa USB-C und HDMI mit einer Mindestlänge von 2 Metern. Die Reihenfolge der Anschlüsse ist egal.
 
+Unter **Inhalte → Kategorien** (am Computer **Gegenstände → Kategorien**) legst du [Kategorien](sortlist/DOCS.md#kategorien) vorab an. Beim Bearbeiten eines Gegenstands wählst du die passende Kategorie aus. Deine bisherigen Zuordnungen übernimmt Sortlist automatisch.
+
 Beim Anlegen zeigt Sortlist passende Gegenstände in anderen Kisten an. Du kannst den Bestand erhöhen oder einen neuen Eintrag anlegen. Gelöschte Einträge lassen sich zehn Sekunden lang direkt zurückholen und bleiben bis zu 30 Tage im [Papierkorb](sortlist/DOCS.md#papierkorb).
 
 Für den Druck gibt es 32 Etikettenvorlagen von Avery Zweckform und HERMA sowie Schnittlinien für Normalpapier in A4, A5 und A6. Du kannst auch [eigene Maße und das erste Druckfeld wählen](sortlist/DOCS.md#etiketten-drucken). Avery Zweckform 3490 bleibt voreingestellt.
@@ -32,7 +34,7 @@ Die App speichert das gemeinsame Inventar samt Fotos lokal in SQLite. Die Oberfl
 
 [Sortlist als Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdeadshadow1712%2FSortlist). Installiere **Sortlist** im App-Store, starte die App und wähle **Weboberfläche öffnen**. Der Zugriff läuft über Ingress.
 
-**Update von einer Version vor 0.6.0** – Sichere die App samt Daten vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank automatisch. Für eine Rückkehr zur vorherigen Version brauchst du das vorherige Backup.
+**Update von einer Version vor 0.7.0** – Sichere die App samt Daten vor dem Update. Beim ersten Start erweitert Sortlist die Datenbank automatisch. Für eine Rückkehr zur vorherigen Version brauchst du das vorherige Backup.
 
 ## Lokal ausprobieren
 

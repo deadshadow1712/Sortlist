@@ -1,7 +1,8 @@
 """One-way test inventory. The source is supplied by the signed-in HA client.
 
-The working tables live in RAM. Only ID mappings, test edits, test photos and
-the test trash are durable. No network access, credentials or main DB handle.
+The working tables live in RAM. Only ID mappings, test edits (including new
+categories), test photos and the test trash are durable. No network access,
+credentials or main DB handle.
 """
 import asyncio
 import json
@@ -15,8 +16,8 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import categories, trash
 from . import database as db
-from . import trash
 
 Id = Annotated[int, Field(ge=1, le=2**53-1)]
 TABLES = ("places", "boxes", "items")
@@ -41,7 +42,7 @@ class Item(Record):
     name: str = Field(min_length=1, max_length=100)
     n: Annotated[int, Field(ge=0, le=99999)] | None
     note: str = Field(default="", max_length=200)
-    category: str = Field(default="", max_length=45)
+    category: str = Field(default="", max_length=45, pattern=r"^[^\x00]*$")
     connector_a: str = Field(default="", max_length=40)
     connector_b: str = Field(default="", max_length=40)
     length_cm: Annotated[int, Field(ge=1, le=999999)] | None = None
@@ -65,6 +66,7 @@ class Source(BaseModel):
     version: Id
     places: list[Place] = Field(min_length=1)
     boxes: list[Box] = Field(max_length=99999)
+    categories: list[Annotated[str, Field(max_length=45, pattern=r"^[^\x00]+$")]] = Field(default_factory=list)
 
 
 def key(text):
@@ -117,7 +119,10 @@ def working_copy(path):
             kind TEXT, id INTEGER, data TEXT, photo BLOB, PRIMARY KEY(kind,id));
         CREATE TABLE IF NOT EXISTS edits.hidden(kind TEXT, id INTEGER, PRIMARY KEY(kind,id));
         CREATE TABLE IF NOT EXISTS edits.state(name TEXT PRIMARY KEY, value INTEGER);
+        CREATE TABLE IF NOT EXISTS edits.category_names(name TEXT PRIMARY KEY);
         CREATE TEMP TABLE touched(kind TEXT, id INTEGER, PRIMARY KEY(kind,id));
+        CREATE TEMP TRIGGER track_category AFTER INSERT ON main.categories
+            BEGIN INSERT OR IGNORE INTO touched VALUES ('categories', NEW.rowid); END;
         DELETE FROM boxes;
         DELETE FROM places;
         DELETE FROM main.sqlite_sequence;
@@ -202,6 +207,26 @@ def combine(c, base):
     return rows
 
 
+def merge_categories(c, source, base, rows):
+    """Keep the incoming catalog in RAM, including names from pre-0.7 items."""
+    c.execute("DELETE FROM categories")
+    categories.seed(c, source.categories)
+    # Break ties by the original item ID, just like the database upgrade.
+    # Local IDs depend on box order and can be different from the source IDs.
+    assigned = ((item.id, item.category) for box in source.boxes for item in box.items if item.category)
+    categories.seed(c, (name for _, name in sorted(assigned)))
+    categories.seed(c, (r[0] for r in c.execute("SELECT name FROM edits.category_names")))
+    c.execute("DELETE FROM touched WHERE kind='categories'")
+    # Newly discovered names here belong to legacy test changes only.
+    categories.seed(c, (i["category"] for i in rows["items"].values()))
+    names = dict(c.execute("SELECT name_key, name FROM categories"))
+    # Compare against a normalized base so a quantity edit never pins a spelling.
+    for data in (base, rows):
+        for item in data["items"].values():
+            token = categories.key(item["category"])
+            item["category"] = names[token] if token else ""
+
+
 def fill(c, rows, rev):
     # A test-only place can be in the bin across a restart, so its prefix
     # may not be present in the new in-memory number series yet.
@@ -236,11 +261,15 @@ def fill(c, rows, rev):
                      connector_a,connector_b,length_cm) VALUES (:id,:rev,:box_id,:name,:quantity,
                      :note,:favorite,:missing,:category,:connector_a,:connector_b,:length_cm)""",
                   (dict(row, id=ident, rev=rev) for ident, row in rows["items"].items()))
-    c.execute("DELETE FROM touched")
+    c.execute("DELETE FROM touched WHERE kind!='categories'")
 
 
 def persist(c, base):
     for kind, ident in c.execute("SELECT kind,id FROM touched"):
+        if kind == "categories":
+            c.execute("INSERT OR IGNORE INTO edits.category_names SELECT name FROM categories WHERE rowid=?",
+                      (ident,))
+            continue
         row = c.execute(f"SELECT * FROM {kind} WHERE id=?", (ident,)).fetchone()
         data = photo = None
         if row:
@@ -316,11 +345,13 @@ class Mirror:
                         # Keep sequence high-water marks so old test labels cannot
                         # open an unrelated box in a restored inventory.
                         c.execute("DELETE FROM links")
-                    for table in ("changes", "item_photos", "hidden", "trash"):
+                    for table in ("changes", "item_photos", "hidden", "trash", "category_names"):
                         c.execute(f"DELETE FROM {table}")
                 base, photos = flatten(c, source)
                 rev = db.version(c) + 1
-                fill(c, combine(c, base), rev)
+                rows = combine(c, base)
+                merge_categories(c, source, base, rows)
+                fill(c, rows, rev)
                 c.execute("UPDATE inventory SET version=?", (rev,))
                 c.execute("INSERT OR REPLACE INTO state VALUES ('source',?)", (source.version,))
                 persist(c, base)

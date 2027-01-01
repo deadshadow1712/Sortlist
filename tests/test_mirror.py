@@ -38,6 +38,82 @@ class TestMirror(unittest.TestCase):
     def sync(self):
         return self.send("source", self.main.get("/api/inventory").json())
 
+    def test_category_catalog_is_one_way_and_survives_without_items(self):
+        self.send("categories", {"name": "Nur Hauptliste"}, main=True)
+        state = self.sync()
+        self.assertIn("Nur Hauptliste", state["categories"])
+        self.send("categories", {"name": "Nur Test"})
+        self.restart()
+        state = self.sync()
+        self.assertIn("Nur Test", state["categories"])
+        with closing(sqlite3.connect(self.home / "test-changes.sqlite3")) as store:
+            self.assertNotIn("Nur Hauptliste", "".join(store.iterdump()))
+        self.send("items", {"box": "K01", "name": "Pumpe", "category": "Wasserkühlung"}, main=True)
+        main = self.main.get("/api/inventory").json()
+        state = self.sync()
+        self.assertCountEqual(state["categories"], [*main["categories"], "Nur Test"])
+        self.assertEqual(item_in(state, "K01", 1)["category"], "Wasserkühlung")
+        self.send("items", {"box": "K02", "name": "Adapter", "category": "Nur Test"})
+        self.restart()
+        state = self.sync()
+        self.assertEqual(item_in(state, "K02", 2)["category"], "Nur Test")
+        reset = self.send("reset", {}, headers={"If-Match": f'"{state["version"]}"'})["inventory"]
+        self.assertEqual(reset["categories"], main["categories"])
+        self.assertEqual(self.main.get("/api/inventory").json(), main)
+        self.assertNotIn("Nur Test", self.client.get("/api/inventory").json()["categories"])
+
+    def test_legacy_source_categories_do_not_pin_later_changes(self):
+        for i in range(3):
+            self.send("items", {"box": "K01", "name": f"Adapter {i}"}, main=True)
+        old = self.main.get("/api/inventory").json()
+        del old["categories"]
+        for item, name in zip(old["boxes"][0]["items"], ("Adapter", "ADAPTER", "Adapter")):
+            item["category"] = name
+        state = self.send("source", old)
+        self.assertEqual(state["categories"], ["Adapter"])
+        self.assertEqual([i["category"] for i in state["boxes"][0]["items"]], ["Adapter"] * 3)
+        self.send("items/2/adjust", {"delta": 1})
+        self.restart()
+        old["version"] += 1
+        old["boxes"][0]["items"][1]["category"] = "Zubehör"
+        changed = item_in(self.send("source", old), "K01", 2)
+        self.assertEqual((changed["n"], changed["category"]), (2, "Zubehör"))
+
+    def test_equal_frequency_uses_first_source_item_across_boxes(self):
+        self.send("items", {"box": "K02", "name": "Erster", "category": "Lüfter"}, main=True)
+        self.send("items", {"box": "K01", "name": "Zweiter"}, main=True)
+        old = self.main.get("/api/inventory").json()
+        del old["categories"]
+        old["boxes"][0]["items"][0]["category"] = "Luefter"
+        state = self.send("source", old)
+        self.assertEqual(state["categories"], ["Lüfter"])
+        self.assertEqual([b["items"][0]["category"] for b in state["boxes"][:2]], ["Lüfter", "Lüfter"])
+
+    def test_pre_catalog_test_edits_are_migrated(self):
+        self.sync()
+        self.send("items", {"box": "K01", "name": "Stativ", "category": "Fototechnik"})
+        self.clients.close()
+        with closing(sqlite3.connect(self.home / "test-changes.sqlite3")) as store:
+            store.execute("DROP TABLE category_names")
+        self.restart()
+        state = self.sync()
+        self.assertIn("Fototechnik", state["categories"])
+        item = item_in(state, "K01", 1)
+        self.assertEqual(item["category"], "Fototechnik")
+        self.send("items/1", {"box": "K01", "name": "Stativ", "n": 1, "category": ""},
+                  method="PUT", headers=match(item))
+        self.restart()
+        self.assertIn("Fototechnik", self.sync()["categories"])
+
+    def test_invalid_source_categories_rejected_before_sync(self):
+        self.send("items", {"box": "K01", "name": "Kabel"}, main=True)
+        source = self.main.get("/api/inventory").json()
+        for value in ("", "A" * 46, "USB\0C"):
+            self.send("source", {**source, "categories": [value]}, status=422)
+        source["boxes"][0]["items"][0]["category"] = "USB\0C"
+        self.send("source", source, status=422)
+        self.assertEqual(self.client.get("/mirror/api/inventory").status_code, 428)
+
     def test_isolation_and_explicit_reset(self):
         initial = self.client.get("/api/inventory").json()
         self.assertEqual(self.main.get("/mirror/api/inventory").status_code, 404)

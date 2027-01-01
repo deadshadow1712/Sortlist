@@ -8,6 +8,8 @@ from itertools import count, product
 from pathlib import Path
 from string import ascii_uppercase
 
+from . import categories
+
 NO_STACK = ("", "", None)  # stack, normalized key, position
 
 
@@ -130,8 +132,11 @@ def initialize_schema(conn):
         conn.execute("ALTER TABLE trash ADD COLUMN stack TEXT NOT NULL DEFAULT ''")
         conn.execute("ALTER TABLE trash ADD COLUMN position INTEGER")
         conn.execute("ALTER TABLE trash ADD COLUMN missing INTEGER NOT NULL DEFAULT 0")
-        conn.execute("PRAGMA user_version = 6")
-    elif version != 6:
+        version = 6
+    if version == 6:
+        categories.migrate(conn)
+        conn.execute("PRAGMA user_version = 7")
+    elif version != 7:
         raise RuntimeError(f"Unbekannte Sortlist-Datenbankversion {version}")
 
 
@@ -241,6 +246,7 @@ def snapshot(conn):
     # AUTOINCREMENT prevents an old label from pointing to a different box.
     last = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'boxes'").fetchone()[0]
     data = {"version": version(conn), "last": last, "places": places, "boxes": list(boxes.values())}
+    data["categories"] = [row[0] for row in conn.execute("SELECT name FROM categories ORDER BY name_key")]
     if hasattr(conn, "add_source_photos"):
         conn.add_source_photos(data)
     return data

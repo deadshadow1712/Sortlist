@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 
 from fastapi import HTTPException
 
-from . import database as db
+from . import categories, database as db
 
 MAX_CSV = 8 * 1024 * 1024
 HEADER = ("Version", "Lagerort", "Kistennummer", "Kistenname", "Name", "Menge", "Notiz",
@@ -188,7 +188,8 @@ def _apply(conn, data):
         if (location, title) != (pid, box):
             raise HTTPException(409, f"Die Kiste {code} in Zeile {line} hat einen anderen Ort oder Namen.")
         if item is not None:
-            row = (bid, *item)
+            # Compare with the saved name before matching existing occurrences.
+            row = (bid, *item[:3], categories.ensure(conn, item[3]), *item[4:])
             if existing[row]:
                 existing[row] -= 1
                 result["skipped"] += 1

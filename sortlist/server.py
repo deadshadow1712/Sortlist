@@ -22,7 +22,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import database as db
-from . import csv_backup, trash
+from . import categories, csv_backup, trash
 from .mirror import Mirror, Source
 
 WWW = Path(__file__).with_name("www")
@@ -35,6 +35,10 @@ ITEM_DETAILS = ("favorite", "missing", "category", "connector_a", "connector_b",
 
 class Form(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+
+class Category(Form):
+    name: str = Field(min_length=1, max_length=45, pattern=r"^[^\x00]+$")
 
 
 class Place(Form):
@@ -78,7 +82,7 @@ class Item(PhotoForm):
     note: str = Field(default="", max_length=200)
     favorite: bool = False
     missing: bool = False
-    category: str = Field(default="", max_length=45)
+    category: str = Field(default="", max_length=45, pattern=r"^[^\x00]*$")
     connector_a: str = Field(default="", max_length=40)
     connector_b: str = Field(default="", max_length=40)
     length_cm: Annotated[int, Field(ge=1, le=999999)] | None = None
@@ -265,7 +269,7 @@ def build_app(db_path, ingress, mirror, *, layer=False):
             if mirror:
                 mirror.close()
 
-    app = FastAPI(title="Sortlist", version="0.6.1", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Sortlist", version="0.7.0", docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json", redirect_slashes=False, lifespan=lifespan)
 
     def api_path(request):
@@ -475,6 +479,14 @@ def build_app(db_path, ingress, mirror, *, layer=False):
                 raise HTTPException(409, "Die Kiste enthält noch Gegenstände.")
             return trash.archive(conn, "box", key)
 
+    @app.post("/api/categories")
+    def add_category(category: Category):
+        with transaction(write=True) as conn:
+            name, created = categories.register(conn, category.name)
+            if created:
+                return db.result(conn, name)
+            return {"id": name, "inventory": db.snapshot(conn)}
+
     @app.post("/api/items")
     def add_item(item: NewItem):
         key = number(item.box)
@@ -484,7 +496,7 @@ def build_app(db_path, ingress, mirror, *, layer=False):
             cursor = conn.execute(
                 "INSERT INTO items(box_id, name, quantity, note, favorite, missing, category, "
                 "connector_a, connector_b, length_cm) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (key, item.name, item.n, item.note, item.favorite, item.missing, item.category,
+                (key, item.name, item.n, item.note, item.favorite, item.missing, categories.ensure(conn, item.category),
                  item.connector_a, item.connector_b, item.length_cm),
             )
             if photo is not None:
@@ -517,6 +529,8 @@ def build_app(db_path, ingress, mirror, *, layer=False):
             ensure_record(conn, "boxes", key)
             # Older clients omit these fields. An explicit null clears the length.
             fields = [name for name in ITEM_DETAILS if name in item.model_fields_set]
+            if "category" in fields:
+                item.category = categories.ensure(conn, item.category)
             extra = "".join(f", {name}=?" for name in fields)
             conn.execute(
                 f"UPDATE items SET box_id=?, name=?, quantity=?, note=?, rev=rev+1{extra} WHERE id=?",
