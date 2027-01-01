@@ -45,12 +45,19 @@ class StatisticsUI(LabelBrowser):
         expect(rows).to_have_count(2)
         expect(rows.first).to_contain_text("Keller")
         expect(rows.locator("b")).to_have_text(["3", "1"])
+        expect(rows.locator(".stats-share")).to_have_text(["75 %", "25 %"])
+        expect(self.stats.locator("[data-empty]")).to_be_hidden()
         self.stats.locator('[data-group="byCategory"]').tap()
         expect(rows).to_have_count(4)
         for name, count in (("Kabel", 2), (unsafe, 1), ("Ohne Kategorie", 1), ("Leer", 0)):
             expect(rows.filter(has_text=name).locator("progress")).to_have_attribute("value", str(count))
         expect(self.stats.locator("img")).to_have_count(0)
         self.assertTrue(self.sheet.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        self.stats.get_by_role("button", name="Leere ausblenden").tap()
+        expect(rows).to_have_count(3)
+        expect(rows.filter(has_text="Leer")).to_have_count(0)
+        self.stats.get_by_role("button", name="Alle anzeigen").tap()
+        expect(rows).to_have_count(4)
         for ext, signature in (("pdf", b"%PDF-"), ("xlsx", b"PK")):
             with self.page.expect_download() as downloaded:
                 self.stats.locator(f'[data-report="{ext}"]').tap()
@@ -58,6 +65,17 @@ class StatisticsUI(LabelBrowser):
             self.assertTrue(downloaded.value.path().read_bytes().startswith(signature))
         self.sheet.locator('[data-action="back"]').tap()
         expect(self.sheet.locator('[data-action="statistics"]')).to_be_visible()
+        self.sheet.locator('[data-action="statistics"]').tap()
+        rows.filter(has_text="Büro").get_by_role("button").tap()
+        expect(self.sheet).not_to_be_visible()
+        expect(self.page.locator('#results [data-action="box"]')).to_have_count(1)
+        expect(self.page.locator('#results [data-action="box"]')).to_have_attribute("data-id", box)
+        self.show()
+        self.stats.locator('[data-group="byCategory"]').tap()
+        rows.filter(has_text="Ohne Kategorie").get_by_role("button").tap()
+        expect(self.sheet).not_to_be_visible()
+        expect(self.page.locator("#results .rowbody")).to_have_count(1)
+        expect(self.page.locator("#results .rowbody")).to_contain_text("Adapter")
 
     def test_error_and_access_denied(self):
         self.show()

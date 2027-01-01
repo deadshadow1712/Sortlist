@@ -5,14 +5,14 @@ export function openCsv({icon, escape, modal, back, download, downloadSource, pr
 
   function choose() {
     modal('CSV-Sicherung', `<div class="about">
-      <h3>Bestand sichern</h3>
+      <h3><span class="itemicon tint-blue">${icon('file-down',22)}</span>Bestand sichern</h3>
       <p>Sortlist CSV v1 enthält Lagerorte, Kisten, Gegenstände und Mengen.
         Fotos, Farben, Stapel und Papierkorb sind ausgenommen.</p>
       ${downloadSource ? `<button class="primary wide" id="csv-source">${icon('file-down',18)}Hauptbestand sichern</button>
         <button class="outline wide" id="csv-save">${icon('file-down',18)}Testbestand sichern</button>
         <p>Nur der Testbestand enthält deine Teständerungen.</p>`
         : `<button class="primary wide" id="csv-save">${icon('file-down',18)}CSV speichern</button>`}
-      <div class="sect"><h3>Bestand einlesen</h3></div>
+      <div class="sect"><h3><span class="itemicon tint-teal">${icon('folder-open',22)}</span>Bestand einlesen</h3></div>
       <p>${downloadSource ? 'Der Import ergänzt nur den geöffneten Testbestand.' :
         'Prüfe die Vorschau, bevor du den Import bestätigst.'} Bestehende Einträge bleiben erhalten.</p>
       <input type="file" id="csv-file" accept=".csv,text/csv" hidden>

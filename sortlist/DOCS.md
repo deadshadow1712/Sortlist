@@ -19,6 +19,8 @@ Die Verbindung nutzt die Standardinstallation aus dem Sortlist-Repository und di
 
 ## Statistik und Export
 
+Das Diagrammsymbol in der Kopfleiste öffnet die Statistik direkt. Die Balken zeigen, wie sich die Einträge verteilen. Tippe auf einen Lagerort oder eine Kategorie, um die zugehörigen Kisten oder Gegenstände anzuzeigen. Leere Gruppen kannst du ausblenden.
+
 Öffne **Zahnrad → Statistik & Export**. Ein Eintrag „Lüfter“ mit der Menge 4 zählt als ein Eintrag und vier Stück. Fehlende Mengen werden getrennt ausgewiesen. Vermisste Gegenstände zählen mit. Wechsle zwischen **Lagerort** und **Kategorie**, um die Verteilung der Einträge zu sehen.
 
 - **Excel** enthält drei filterbare Tabellen für Gegenstände, Kisten und Lagerorte.
@@ -101,6 +103,12 @@ Die Funktion erscheint bei gefüllten Kisten, sobald es eine zweite Kiste gibt. 
 
 ## Gegenstände finden
 
+Unter **Meine Kisten** schränkst du die Treffer mit **Belegt** oder **Leer** ein. **Alle** hebt diese Einschränkung auf. Die gewählte Ansicht (Raster oder Liste) bleibt im Browser gespeichert, wenn dieser die lokale Speicherung erlaubt.
+
+Tippe in der Liste der Gegenstände auf die Kistennummer, um die Kiste zu öffnen. Die Lupe oben durchsucht nur die geöffnete Kiste. Beim Anpassen einer Stückzahl oder Bearbeiten eines Treffers bleibt der Suchbegriff erhalten. Der Pfeil neben der Suche zeigt wieder alle Einträge der Kiste.
+
+Sortlist berücksichtigt die Einstellung für reduzierte Bewegung auf deinem Gerät. Die kleinen Symbole bei fehlenden Fotos richten sich nach dem Namen oder der Kategorie. Sie ändern deine Angaben nicht.
+
 In einer Kiste siehst du so viele Gegenstände nebeneinander, wie in das Fenster passen. Drehst du das Handy oder änderst die Fensterbreite, passt sich die Ansicht automatisch an. Tippe auf die Bezeichnung am unteren Bildrand, um die Details zu öffnen. Fehlt ein Foto, kannst du über das Bildsymbol eines ergänzen.
 
 **Vermisst** – Öffne den Gegenstand, setze **Als vermisst markieren** und speichere. Unter **Inhalte → Filter → Nur vermisste Gegenstände** findest du alle so markierten Einträge. Entferne den Haken, sobald der Gegenstand wieder da ist. Die Stückzahl bleibt dabei gleich.
@@ -129,6 +137,8 @@ Wenn du einen neuen Gegenstand anlegst, prüft Sortlist die vollständige Bezeic
 - Mit **Trotzdem neu anlegen** speicherst du einen eigenen Eintrag, etwa für ein gleichnamiges Kabel mit anderer Länge.
 
 ## Papierkorb
+
+Ab fünf Einträgen erscheint ein Suchfeld. Du kannst zum Beispiel nach einem Namen oder einer Kategorie suchen.
 
 Nach dem Löschen kannst du den letzten Eintrag **zehn Sekunden** lang über **Rückgängig** zurückholen. Später öffnest du oben neben dem Zahnrad den **Papierkorb**. Er ist auf allen Geräten mit demselben Bestand verfügbar.
 
@@ -165,6 +175,8 @@ Beim Verschieben erhält die Kiste die kleinste freie Nummer am Zielort. Wenn du
 **Testetiketten öffnen die Test-App.** Nutze dabei dieselbe Ansicht wie beim Drucken. Die Test-App unterscheidet den eigenen Testbestand und den Hauptbestand mit Teständerungen. Drucke dauerhafte Etiketten für den Hauptbestand in der Haupt-App, sobald sie den Direktaufruf unterstützt. Du brauchst Zugriff auf die jeweilige App. Im QR-Code stehen nur die App-Kennung und die feste Kisten-ID. Name, Inhalt, Serveradresse und Zugangsdaten bleiben außen vor.
 
 ## Etiketten drucken
+
+Unter **Startfeld wählen** zeigt der Balken für den ersten Bogen die ausgelassenen, zum Druck vorgesehenen und freien Felder. Tippe auf ein Feld oder nutze am Computer die Pfeiltasten. **Ab Feld 1** setzt die Startposition zurück. Über die Überschrift kannst du das Raster einklappen. Oben siehst du die Zahl der ausgewählten Etiketten und erreichst die Druckvorschau auch beim Scrollen.
 
 Unter der Kistennummer steht der Name, den du der Kiste gegeben hast. Lässt du das Namensfeld leer, bekommst du eine Linie zum Beschriften mit dem Stift. Das gilt auch für Kisten mit Inhalt.
 
