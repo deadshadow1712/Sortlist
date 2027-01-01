@@ -101,6 +101,15 @@ Bei 404 fehlt der Datensatz. Bei 409 widerspricht die Änderung dem Bestand, etw
 
 Bei abgebrochener Verbindung können Änderungen bereits gespeichert sein. Wiederhole eine Mengenänderung oder Neuanlage erst nach Prüfung des aktuellen Bestands.
 
+## Inventarberichte und Sicherungen
+
+Die folgenden Routen gelten auch unter `./mirror/api/`, sobald die Quelle geladen ist. Ein Bericht zeigt die aktuelle Ansicht einschließlich Teständerungen. Eine Sicherung der Teständerungen enthält nur die lokale Änderungsebene. Die [Aufbewahrung und Wiederherstellung](sortlist/DOCS.md#datensicherungen) gilt separat je Bestand.
+
+- `GET ./api/export.xlsx` und `GET ./api/export.pdf` liefern die Arbeitsmappe bzw. den A4-Bericht als Download.
+- `GET ./api/backups` liefert `entries` in absteigender Zeitfolge sowie `warning` als Text oder `null`. Pro Eintrag gibt es `id`, `kind` (`auto`, `manual` oder `before`), `created` in Unix-Sekunden und `size` in Bytes.
+- `POST ./api/backups` mit `{}` erstellt eine lokale Kopie und liefert die aktualisierte Liste. `GET ./api/backups/{id}` lädt eine vorhandene SQLite-Datei herunter. Es gibt keinen Datei-Upload.
+- `POST ./api/backups/{id}/restore` benötigt `{"confirm":true}` und `If-Match` mit der aktuellen Bestandsversion in Anführungszeichen. Die Antwort enthält `inventory`. Fehlende Version ergibt 428, veraltete Version 412, unbekannte Sicherung 404 und inkompatibles Schema oder unpassende Kennungszuordnung 409. Scheitert die Sicherheitskopie, bleibt der Bestand erhalten.
+
 ## Sortlist CSV v1
 
 Das [feste CSV-Format](CSV.md) ist unabhängig von der App-Version. Die folgenden CSV-Anfragen nutzen dieselben Zugriffskontrollen wie der Bestand.

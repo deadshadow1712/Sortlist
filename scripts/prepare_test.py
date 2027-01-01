@@ -65,7 +65,7 @@ def prepare(out: Path, build_number: int):
     )
     html = replace(index.read_text("utf-8"), r"<body>", "<body>\n  " + banner)
     # Keep the banner and the UI in sync even if an older asset is still cached.
-    for asset in ("app.js", "api.js", "csv.js", "mirror.js", "organization.js", "box-links.js", "trash.js", "style.css", "label-print.js", "labels.js", "formats.js", "search.js"):
+    for asset in ("app.js", "api.js", "csv.js", "backups.js", "statistics.js", "mirror.js", "organization.js", "box-links.js", "trash.js", "style.css", "label-print.js", "labels.js", "formats.js", "search.js"):
         html = replace(html, re.escape(f'"./{asset}?v={base}"'), f'"./{asset}?v={version}"')
     index.write_text(html, "utf-8")
 

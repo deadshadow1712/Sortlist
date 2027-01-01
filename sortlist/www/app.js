@@ -1,6 +1,8 @@
+import {openStatistics} from './statistics.js';
+import {openBackups} from './backups.js';
 import {openCsv} from './csv.js';
 import {panel, mirrored, switchInventory} from './mirror.js';
-import {ApiError, readInventory, writeInventory, downloadCsv, downloadSource, previewCsv, importCsv, reconnectSource} from './api.js';
+import {ApiError, readInventory, writeInventory, downloadReport, listBackups, createBackup, backupLink, restoreBackup, downloadCsv, downloadSource, previewCsv, importCsv, reconnectSource} from './api.js';
 import {colorDot, colorPicker, createOrganization, setupStack} from './organization.js';
 import {createTrash} from './trash.js';
 import {createPrintOptions} from './label-print.js';
@@ -991,6 +993,8 @@ function about(){
  <p>Neue Einträge aus Sortlist erscheinen automatisch. Deine Änderungen bleiben in Sortlist Test.</p>`:
  `<h3>${panel?'Eigener Testbestand':'Gemeinsames Inventar'}</h3>
  <p>${panel?'Dieser Bestand bleibt vom Hauptbestand getrennt.':'Kisten, Fotos und Stückzahlen werden zentral in Sortlist gespeichert. Andere Geräte übernehmen Änderungen nach wenigen Sekunden.'}</p>`}
+ <button class="outline wide" data-action="statistics">${I('file-text',18)}Statistik &amp; Export</button>
+ <button class="outline wide" data-action="backups">${I('archive',18)}Datensicherungen</button>
  <button class="outline wide" data-action="csv">${I('file-down',18)}CSV-Sicherung</button>
  ${panel?`<button class="outline wide" data-action="switch-inventory">${mirrored?'Eigenen Testbestand öffnen':'Hauptbestand im Test öffnen'}</button>`:''}
  ${mirrored?'<button class="outline wide danger" data-action="reset-mirror">Teständerungen zurücksetzen</button>':''}
@@ -1074,7 +1078,7 @@ document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-action]');if(!btn)return;
  const {action,id:k,key:ix}=btn.dataset;
  if(action==='reconnect'&&mirrored&&!pending){
-   if(!window.confirm('Nur nach einer Wiederherstellung der Haupt-App. Alle Teständerungen am Hauptbestand und der Test-Papierkorb werden gelöscht. Alte Testetiketten werden ungültig. Neu verbinden?'))return;
+   if(!window.confirm('Nur nach einer Wiederherstellung der Haupt-App. Alle Teständerungen am Hauptbestand und der Test-Papierkorb werden gelöscht. Alte Testetiketten werden ungültig. Lokale Sicherungen bleiben bis zum Ablauf erhalten. Neu verbinden?'))return;
    try{await whileBusy(reconnectSource,Number(k));location.reload()}
    catch(error){if(!handleDenial(error))connectionIssue('Bitte prüfe die Verbindung und lade erneut.')}
    return;
@@ -1120,13 +1124,19 @@ document.addEventListener('click',async e=>{
   case 'clear':resetFilter();close();render();break;
   case 'byplace':toPage('boxes');where=Number(k);render();break;
   case 'about':about();break;
+  case 'statistics':
+   openStatistics({inventory:db,mirrored,icon:I,escape:E,modal,back:about,handleDenial,download:downloadReport});break;
+  case 'backups':
+   openBackups({icon:I,escape:E,modal,back:about,close,toast,handleDenial,mirrored,version:db.version,
+     list:listBackups,create:()=>whileBusy(createBackup),link:backupLink,
+     restore:(id,v)=>whileBusy(restoreBackup,id,v),apply:data=>{clearUndo();applyInventory(data)}});break;
   case 'csv':
    openCsv({icon:I,escape:E,modal,back:about,download:downloadCsv,downloadSource:mirrored?downloadSource:null,
      preview:file=>whileBusy(previewCsv,file),commit:(file,v)=>whileBusy(importCsv,file,v),
      apply:applyInventory,handleDenial,close,toast});break;
   case 'reset-mirror':
    if(mirrored)confirmDialog('Teständerungen löschen?',
-     'Alle Änderungen am eingeblendeten Hauptbestand werden für alle Testgeräte entfernt, auch Testfotos und Test-Papierkorb. Der Hauptbestand und dein bisheriger eigener Testbestand bleiben erhalten.',
+     'Alle Änderungen am eingeblendeten Hauptbestand werden für alle Testgeräte entfernt, auch Testfotos und Test-Papierkorb. Der Hauptbestand und dein bisheriger eigener Testbestand bleiben erhalten. Lokale Sicherungen bleiben bis zum Ablauf erhalten.',
      'Zurücksetzen',()=>write('POST','reset',{},{rev:db.version},()=>{
        clearUndo();close();toast('Teständerungen zurückgesetzt');
      }),about);

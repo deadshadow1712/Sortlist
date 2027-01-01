@@ -17,6 +17,26 @@ Starte beide Apps und öffne **Sortlist Test** im Home-Assistant-Panel als Admin
 
 Die Verbindung nutzt die Standardinstallation aus dem Sortlist-Repository und die bestehende Home-Assistant-Sitzung. Unveränderte Einträge werden im Arbeitsspeicher zusammengesetzt. Die Test-App speichert Kennungszuordnungen und Teständerungen einschließlich bearbeiteter Datensätze, eigener Bilder und Papierkorb in `/data/sortlist/test-changes.sqlite3`. Das bisherige Inventar bleibt in `inventory.sqlite3`. Der eigenständige lokale Entwicklungsserver bleibt unabhängig.
 
+## Statistik und Export
+
+Öffne **Zahnrad → Statistik & Export**. Ein Eintrag „Lüfter“ mit der Menge 4 zählt als ein Eintrag und vier Stück. Fehlende Mengen werden getrennt ausgewiesen. Vermisste Gegenstände zählen mit. Wechsle zwischen **Lagerort** und **Kategorie**, um die Verteilung der Einträge zu sehen.
+
+- **Excel** enthält drei filterbare Tabellen für Gegenstände, Kisten und Lagerorte.
+- **PDF** gruppiert den Bestand auf A4 nach Lagerort und Kiste. Auf jeder Seite steht die Zusammenfassung.
+
+Beide Berichte zeigen den geöffneten Bestand ohne Fotos und Papierkorb. In der Testansicht sind die Teständerungen enthalten. Zum späteren Import nutze weiterhin Sortlist CSV v1.
+
+## Datensicherungen
+
+Unter **Zahnrad → Datensicherungen** kannst du **Jetzt sichern** wählen oder einen der gespeicherten Stände herunterladen. Sortlist prüft beim Start und alle fünf Minuten, ob eine Sicherung fällig ist. Nach der ersten Änderung bzw. dem ersten Abgleich entsteht alle 24 Stunden eine lokale Kopie. Ist die App aus, holt sie die Sicherung beim nächsten Start nach.
+
+- Sortlist behält pro Bestand bis zu sieben Tagessicherungen, drei manuelle Kopien und den letzten Stand vor einer Wiederherstellung. Kopien älter als 14 Tage entfernt die laufende App beim nächsten Prüflauf. Plane Platz für die Kopien samt Fotos ein.
+- Der eigene Bestand enthält Kisten, Gegenstände, Mengen, Kategorien, Lagerorte, QR-Kennungen und Fotos. Beim eingeblendeten Hauptbestand sichert Sortlist Test nur Teständerungen, Zuordnungen und eigene Testfotos. Zur Wiederherstellung lädt es die Teständerungen über den aktuellen Hauptbestand. Dieser bleibt unverändert.
+- **Wiederherstellen** ersetzt nach Bestätigung den geöffneten Bestand auf allen Geräten dieser App. Vorher legt Sortlist eine Sicherheitskopie an. Bei einer zwischenzeitlichen Änderung lade die App zuerst neu. Nach einer Neuverbindung mit einem älteren Hauptbestand können frühere Testsicherungen unbrauchbar sein.
+- Der Papierkorb bleibt von der Sicherung ausgenommen. Wieder aktive Einträge entfernt Sortlist aus dem Papierkorb. Frühere Kopien können inzwischen gelöschte oder zurückgesetzte Daten bis zum Ablauf enthalten.
+
+Die Sicherungen liegen neben der jeweiligen Datenbank in einem Ordner mit der Endung `.backups`. Bewahre heruntergeladene SQLite-Dateien geschützt auf. Sie sind unverschlüsselt. In der App kannst du nur die dort gespeicherten Stände wiederherstellen. Sichere beide Apps zusätzlich über Home Assistant auf einem anderen Gerät, damit du auch bei einem Laufwerksausfall ein Backup hast.
+
 ## CSV-Sicherung
 
 1. Öffne **Zahnrad → CSV-Sicherung**. In der Testansicht speichert **Hauptbestand sichern** die unveränderten Daten aus der Haupt-App. **Testbestand sichern** nimmt die Teständerungen mit auf. In einem eigenständigen Bestand wähle **CSV speichern**.
