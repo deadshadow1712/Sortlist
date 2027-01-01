@@ -85,6 +85,54 @@ class LabelBrowser(unittest.TestCase):
 
 
 class LabelPrinting(LabelBrowser):
+    def test_phone_map_usage_and_restart(self):
+        page = self.open_labels(mobile=True)
+        page.set_viewport_size({"width": 320, "height": 720})
+        usage = page.locator(".label-breakdown")
+        grid = page.locator("#label-grid")
+        reset = page.locator("#label-reset")
+        summary = page.locator(".label-map summary")
+        expect(reset).to_be_hidden()
+        expect(usage).to_have_text("10 zum Druck · 14 frei")
+        grid.locator('[data-slot="20"]').tap()
+        expect(usage).to_have_text("20 ausgelassen · 4 zum Druck · 0 frei")
+        expect(page.locator("#label-start")).to_have_text("Feld 21 · 2 Seiten")
+        summary.tap()
+        expect(grid).to_be_hidden()
+        page.locator('[data-action="selectall"]').tap()
+        expect(usage).to_have_text("20 ausgelassen · 0 zum Druck · 4 frei")
+        reset.tap()
+        expect(self.skip).to_have_value("0")
+        expect(usage).to_have_text("0 zum Druck · 24 frei")
+        expect(self.preview_button).to_be_disabled()
+        page.locator('[data-label="K03"]').check()
+        summary.tap()
+        expect(grid.locator('[data-slot="0"]')).to_have_text("K03")
+        expect(self.preview_button).to_be_enabled()
+        self.skip.fill("24")
+        expect(usage).to_be_hidden()
+        expect(self.preview_button).to_be_disabled()
+        reset.tap()
+        expect(self.preview_button).to_be_enabled()
+        expect(usage).to_have_text("1 zum Druck · 23 frei")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_keyboard_moves_start_position(self):
+        page = self.open_labels()
+        self.format.select_option("3420")
+        grid = page.locator("#label-grid")
+        active = grid.locator('[tabindex="0"]')
+        expect(active).to_have_count(1)
+        active.focus()
+        for key, index in [("ArrowDown", 3), ("ArrowRight", 4), ("End", 50),
+                           ("ArrowDown", 50), ("ArrowUp", 47), ("Home", 0)]:
+            page.keyboard.press(key)
+            expect(self.skip).to_have_value(str(index))
+            expect(active).to_have_attribute("data-slot", str(index))
+            expect(active).to_be_focused()
+            expect(active).to_have_attribute("aria-pressed", "true")
+            expect(active).to_be_in_viewport()
+
     def test_preview_print_and_cancel_on_phone(self):
         page = self.open_labels(mobile=True)
         downloads = []

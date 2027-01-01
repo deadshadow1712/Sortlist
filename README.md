@@ -6,6 +6,8 @@ Jeder Lagerort hat ein eigenes Kürzel. Im „Dominik Keller“ beginnt die Numm
 
 Sortlist schlägt die kleinste freie Kistennummer am Lagerort vor. Du kannst die Zahl ändern. Legst du [mehrere Kisten auf einmal](sortlist/DOCS.md#mehrere-kisten-anlegen) an, füllt Sortlist die Lücken automatisch. Anschließend kannst du die passenden Etiketten vorbereiten.
 
+Mit **Belegt** und **Leer** filterst du deine Kisten direkt. Das Diagrammsymbol öffnet die Statistik. Über die Kistennummer eines Gegenstands kommst du zur Kiste und kannst mit der Lupe darin suchen.
+
 In der geöffneten Kiste passen sich die Bildreihen automatisch an die Fensterbreite an. Tippe auf das Foto zum Vergrößern oder auf den Namen zum Bearbeiten. Die Mengenregler sitzen unter jedem Bild. Das blaue **+** unten rechts bleibt beim Scrollen frei.
 
 Über **+ → Serie** erfasst du mehrere Gegenstände nacheinander. Mit **Spracheingabe** kannst du zum Beispiel „Füge drei HDMI-Kabel zu DK01 hinzu“ diktieren. Prüfe den Vorschlag vor dem Speichern.
@@ -78,6 +80,7 @@ python -m pip install playwright
 python -m playwright install chromium
 python -m unittest discover -s tests -p statistics_ui.py -v
 python -m unittest discover -s tests -p backup_ui.py -v
+python -m unittest discover -s tests -p views_ui.py -v
 python -m unittest discover -s tests -p series_ui.py -v
 python -m unittest discover -s tests -p speech_ui.py -v
 python -m unittest discover -s tests -p overview_ui.py -v

@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="./style.css?v=0.7.0">
   <script type="importmap">
     {"imports":{
+      "./views.js":"./views.js?v=0.7.0",
       "./overview.js":"./overview.js?v=0.7.0",
       "./speech.js":"./speech.js?v=0.7.0",
       "./mirror.js":"./mirror.js?v=0.7.0",
@@ -31,6 +32,30 @@
   <script type="module" src="./app.js?v=0.7.0"></script>
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" class="tote-shapes">
+    <defs>
+      <linearGradient id="tote-shade" x2="0" y2="1">
+        <stop stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity=".45"/>
+      </linearGradient>
+      <g id="tote" fill="currentColor">
+        <path opacity=".13" d="M12 88 71 75 153 89 92 114Z"/>
+        <path d="M18 37 93 48 144 33 136 89Q135 94 130 96L95 109Q91 110 86 109L28 98Q24 97 24 93Z"/>
+        <path fill="#fff" opacity=".54" d="M18 37 93 48 91 109 28 98Q24 97 24 93Z"/>
+        <path fill="#11234a" opacity=".13" d="M93 48 144 33 136 89Q135 94 130 96L91 109Z"/>
+        <path fill="url(#tote-shade)" d="M24 49 90 60 136 44 131 88 92 104 30 93Z"/>
+        <path fill="#fff" opacity=".6" d="m105 62 25-9-1 8-24 9Z"/>
+        <path fill="#192e64" opacity=".38" d="m105 60 25-9v7l-25 9Z"/>
+        <rect x="37" y="52" width="38" height="32" rx="6" fill="#fff" transform="skewY(9)"/>
+      </g>
+      <g id="lid" fill="currentColor">
+        <path d="M13 30 67 11 148 24V36L94 56 13 43Z"/>
+        <path fill="#0d2250" opacity=".22" d="M94 44 148 24V36L94 56Z"/>
+        <path fill="#fff" opacity=".42" d="M13 30 67 11 148 24 94 44Z"/>
+        <path d="M28 29 69 16 132 25 92 39Z" opacity=".65"/>
+        <path d="M16 33 91 46" fill="none" stroke="#fff" stroke-width="2" opacity=".45"/>
+      </g>
+    </defs>
+  </svg>
   <header id="head"></header>
   <div id="connection" class="wrap storage-warning" role="alert" hidden>
     <span></span>
