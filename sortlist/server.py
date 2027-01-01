@@ -22,7 +22,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import database as db
-from . import categories, csv_backup, trash
+from . import backups, categories, csv_backup, trash
 from .mirror import Mirror, Source
 
 WWW = Path(__file__).with_name("www")
@@ -109,6 +109,10 @@ class Favorite(Form):
 
 class Adjustment(Form):
     delta: int = Field(ge=-1, le=1)
+
+
+class ConfirmRestore(Form):
+    confirm: bool
 
 
 class Restore(Form):
@@ -246,10 +250,14 @@ def create_app(db_path: Path, *, ingress: bool = True, test_mode: bool | None = 
         test_mode = (WWW / "test-channel").is_file()
     db.initialize(db_path)
     mirror = Mirror(db_path.with_name("test-changes.sqlite3")) if test_mode else None
-    return build_app(db_path, ingress, mirror)
+    stores = [backups.Backups(db_path)]
+    if mirror:
+        stores.append(backups.Backups(db_path.with_name("test-changes.sqlite3"), mirror))
+    return build_app(db_path, ingress, mirror, stores)
 
 
-def build_app(db_path, ingress, mirror, *, layer=False):
+def build_app(db_path, ingress, mirror, stores, *, layer=False):
+    store = stores[1 if layer else 0]
     transaction = mirror.transaction if layer else partial(db.transaction, db_path)
     headers = browser_headers()
     next_cleanup = trash.cleanup(db_path) if not layer else None
@@ -257,6 +265,7 @@ def build_app(db_path, ingress, mirror, *, layer=False):
     @asynccontextmanager
     async def lifespan(app):
         tasks = [asyncio.create_task(trash.cleanup_loop(db_path, next_cleanup))]
+        tasks.append(asyncio.create_task(backups.schedule(stores)))
         if mirror:
             tasks.append(asyncio.create_task(mirror.cleanup_loop()))
         try:
@@ -341,6 +350,38 @@ def build_app(db_path, ingress, mirror, *, layer=False):
         @app.post("/api/reset")
         def reset(revision: Revision):
             return mirror.reset(revision)
+
+    @app.get("/api/backups")
+    def list_backups():
+        return store.listing()
+
+    @app.post("/api/backups")
+    def manual_backup():
+        return store.listing(create=True)
+
+    @app.get("/api/backups/{ident}")
+    def download_backup(ident: str):
+        return store.download(ident)
+
+    @app.post("/api/backups/{ident}/restore")
+    def restore_backup(ident: str, confirmation: ConfirmRestore, revision: Revision):
+        if not confirmation.confirm:
+            raise HTTPException(422, "Bitte bestätige die Wiederherstellung.")
+        return store.restore(ident, revision)
+
+    @app.get("/api/export.{format}")
+    def export_inventory(format: Literal["pdf", "xlsx"]):
+        from . import reports
+        with transaction() as conn:
+            data = db.snapshot(conn)
+        if format == "pdf":
+            content = reports.pdf(data, test=mirror is not None)
+            mime = "application/pdf"
+        else:
+            content = reports.xlsx(data, test=mirror is not None)
+            mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(content, media_type=mime,
+                        headers={"Content-Disposition": f'attachment; filename="Sortlist-Inventar.{format}"'})
 
     @app.get("/api/csv")
     def csv_download():
@@ -601,7 +642,7 @@ def build_app(db_path, ingress, mirror, *, layer=False):
             return db.result(conn, item_id)
 
     if mirror and not layer:
-        app.mount("/mirror", build_app(db_path, ingress, mirror, layer=True))
+        app.mount("/mirror", build_app(db_path, ingress, mirror, stores, layer=True))
     if not layer:
         app.mount("/", StaticFiles(directory=WWW, html=True), name="ui")
     return app
