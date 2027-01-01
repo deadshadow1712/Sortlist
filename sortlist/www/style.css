@@ -214,7 +214,7 @@ label.outline:focus-within{outline:2px solid var(--blue);outline-offset:3px}
 .separator{color:var(--mute);display:flex;align-items:center;font-size:13px;gap:14px;margin:17px 0}
 .separator::before,.separator::after{content:'';border-top:1px solid var(--line);flex:1}
 #manual{gap:7px}
-#toast{position:fixed;left:50%;bottom:28px;background:#162138;box-shadow:0 6px 16px #13254b1a;color:white;font-size:14px;font-weight:500;padding:12px 18px;border-radius:12px;max-width:90%;width:max-content;transform:translate(-50%,10px);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:8}
+#toast{overflow-wrap:anywhere;position:fixed;left:50%;bottom:28px;background:#162138;box-shadow:0 6px 16px #13254b1a;color:white;font-size:14px;font-weight:500;padding:12px 18px;border-radius:12px;max-width:90%;width:max-content;transform:translate(-50%,10px);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:8}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #undo{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 13px 5px 16px;border-radius:14px;background:#162138;color:white;box-shadow:0 6px 16px #13254b29;font-size:14px}
 #undo span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -435,6 +435,21 @@ body[aria-busy=true] #sheet form .primary,body[aria-busy=true] #confirm{cursor:p
  .label-offset,.label-format-line{flex-wrap:wrap}
 }
 
+/* Items and categories share one navigation slot on small screens. */
+.item-tabs{display:flex;gap:22px;border-bottom:1px solid var(--line);margin-top:13px}
+.item-tabs button{min-height:44px;border-bottom:3px solid transparent;color:var(--sub)}
+.item-tabs button[aria-current]{border-color:var(--blue)}
+.item-tabs span{padding:3px 8px;border-radius:20px;font-size:12px;background:#e9edf4}
+.item-tabs [aria-current] span{background:var(--pale)}
+.category-row{width:100%;padding-block:12px}
+.category-row .itemicon{background:var(--pale);color:var(--blue)}
+.category-row small{flex:none;margin:0 0 0 auto}
+.category-row>svg{color:var(--mute)}
+@media(max-width:405px){
+ .item-tabs{gap:12px}
+ .item-tabs button{gap:5px;font-size:13px}
+ .item-tabs span{padding-inline:6px}
+}
 /* Shared inventory favorites and optional cable details */
 .item-filters{display:flex;align-items:center;gap:9px;margin-top:12px}
 .item-filters .select{margin:0;max-width:230px;min-width:0}

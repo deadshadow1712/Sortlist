@@ -1,4 +1,4 @@
-# Sortlist-API · 0.6.1
+# Sortlist-API · 0.7.0
 
 Alle Pfade sind relativ zur geöffneten App. Der Browser nutzt dieselbe Home-Assistant-Sitzung wie die Oberfläche. Die maschinenlesbare Beschreibung liegt unter `./api/openapi.json`. Beim lokalen Test ist sie [hier erreichbar](http://127.0.0.1:8099/api/openapi.json).
 
@@ -6,7 +6,7 @@ Im Home-Assistant-Betrieb nimmt Sortlist nur Verbindungen vom Supervisor an. Der
 
 ## Bestand lesen
 
-`GET ./api/inventory` liefert gemeinsam die Versionsnummer `version`, den letzten internen Kistenzähler `last`, die Liste `places` und die Liste `boxes`. Jede Kiste enthält ihre `items`. Die Antwort enthält ein `ETag`. Sende es als `If-None-Match`, damit die App bei unverändertem Bestand nur den Status 304 zurückgibt.
+`GET ./api/inventory` liefert gemeinsam die Versionsnummer `version`, den letzten internen Kistenzähler `last`, die Listen `places`, `boxes` und `categories`. Jede Kiste enthält ihre `items`. Die Antwort enthält ein `ETag`. Sende es als `If-None-Match`, damit die App bei unverändertem Bestand nur den Status 304 zurückgibt.
 
 - `boxes[].id` ist die feste Kennung für API-Aufrufe und QR-Codes, etwa `K11`. In Home Assistant lautet der [App-Link](https://companion.home-assistant.io/docs/integrations/url-handler/) `homeassistant://navigate/app/<slug>/box/K11`. Sortlist liest den Slug aus dem aktuellen Home-Assistant-Panel. Der eingebaute Scanner akzeptiert Links zur eigenen App und das bisherige Format `sortlist:v1:K11`.
 - `boxes[].code` ist die sichtbare Nummer für die Oberfläche, die manuelle Eingabe und das Etikett, z. B. `DK01`. Sie kann sich beim Verschieben oder Umbenennen eines Lagerorts ändern.
@@ -21,6 +21,7 @@ Eine erfolgreiche Änderung liefert HTTP 200 mit `id` (bei mehreren Kisten `ids`
 | Lagerort anlegen | `POST ./api/places` | `{"name":"Büro"}` |
 | Kiste anlegen | `POST ./api/boxes` | `{"name":"USB-Kabel","loc":1,"code":"K15"}` |
 | Mehrere Kisten anlegen | `POST ./api/boxes/batch` | `{"loc":1,"next_code":"K11","codes":["K11","K13"],"names":["","USB-Kabel"]}` |
+| Kategorie anlegen | `POST ./api/categories` | `{"name":"Computerzubehör"}` |
 | Gegenstand anlegen | `POST ./api/items` | `{"box":"K02","name":"HDMI-Kabel","n":3,"note":"2 m"}` |
 | Favorit setzen oder entfernen | `PUT ./api/items/1/favorite` | `{"favorite":true}` oder `{"favorite":false}` |
 | Stückzahl anpassen | `POST ./api/items/1/adjust` | `{"delta":-1}` |
@@ -53,6 +54,8 @@ Sende bei einzelnen Kisten `stack` (maximal 45 Zeichen) und `position` (ganze Za
 `POST ./api/items/move` verschiebt 1 bis 1000 ganze Einträge in einer Transaktion. Verwende die festen Kisten-IDs und die aktuelle `rev` jedes Gegenstands, beispielsweise `{"source":"K01","target":"K02","items":[{"id":7,"rev":2},{"id":9,"rev":1}]}`. Der Server gibt die ID der Zielkiste und den neuen Bestand zurück. Die Revision jedes verschobenen Eintrags steigt um eins. Bei identischer Quelle und Zielkiste oder doppelter Auswahl folgt HTTP 422, bei fehlender Kiste HTTP 404. Ist ein Eintrag veraltet, gelöscht oder nicht in der Quellkiste, folgt HTTP 412. In allen Fehlerfällen bleibt die gesamte Auswahl unverändert.
 
 ## Favoriten, Kategorien und Kabel
+
+`inventory.categories` enthält alle gespeicherten Kategorienamen, auch unbenutzte. `POST ./api/categories` nimmt einen Namen mit 1 bis 45 Zeichen entgegen. Die Antwort enthält den gespeicherten Namen als `id` sowie den Bestand. Passt der Name zu einer vorhandenen Kategorie, bleibt die Version unverändert. Die [Regeln für ähnliche Namen](sortlist/DOCS.md#kategorien) gelten auch für Gegenstände und beim CSV-Import. Der Server legt unbekannte Kategorien automatisch an.
 
 Jeder Gegenstand enthält die folgenden Felder. Beim Anlegen sind sie optional. Lässt du ein Feld beim Bearbeiten mit `PUT ./api/items/{id}` weg, bleibt sein Wert erhalten. Sende den Standardwert, um das Feld zurückzusetzen.
 

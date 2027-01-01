@@ -11,7 +11,7 @@ import {boxSymbol, scannedId, subscribeToBoxes} from './box-links.js';
 const $=sel=>document.querySelector(sel);
 const E=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const I=(k,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.package}</svg>`;
-const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
+const pages={boxes:['Kisten','package','Meine Kisten'],items:['Gegenstände','layers','Gegenstände'],categories:['Kategorien','tag','Kategorien'],places:['Lagerorte','map-pin','Lagerorte'],print:['Etiketten','printer','Etiketten']};
 let appSlug=null,requestedBox=null;
 const printOptions=createPrintOptions({icon:I,modal,close,getAppSlug:()=>appSlug});
 const placeOf=b=>db.places.find(p=>p.id===b.loc);
@@ -55,6 +55,8 @@ function handleDenial(error){
 function applyInventory(next){
  // The display order also determines the order of the printed labels.
  next.boxes.sort((a,b)=>codeOrder.compare(a.code,b.code));
+ next.categories??=choices(next.boxes.flatMap(b=>b.items.map(a=>a.category)),categoryKey);
+ next.categories.sort(byName);
  const ids=next.boxes.map(b=>b.id);
  if(!db||selection.size===db.boxes.length)selection=new Set(ids);
  else selection=new Set(ids.filter(k=>selection.has(k)));
@@ -177,13 +179,14 @@ function resetFilter(){
 function nav(k,m=false){
  if(k==='scan')return `<button class="mob-scan" data-action="scan"><span>${I('scan-qr-code',25)}</span>Scannen</button>`;
  const p=pages[k];
- return `<button data-action="page" data-id="${k}" ${page===k?'aria-current="page"':''}>${I(p[1],m?23:19)}${m&&k==='items'?'Inhalte':m&&k==='places'?'Orte':p[0]}</button>`
+ const current=page===k||k==='items'&&page==='categories';
+ return `<button data-action="page" data-id="${k}" ${current?'aria-current="page"':''}>${I(p[1],m?23:19)}${m&&k==='items'?'Inhalte':m&&k==='places'?'Orte':p[0]}</button>`
 }
 function layout(){
  document.title=`${pages[page][2]} · Sortlist`;
  $('#head').innerHTML=`<div class="top wrap">
  <button class="brand" data-action="page" data-id="boxes" aria-label="Sortlist Start"><img src="./assets/mark.svg" alt="" width="34" height="36">Sortlist</button>
- <nav aria-label="Hauptnavigation">${Object.keys(pages).map(k=>nav(k)).join('')}</nav>
+ <nav aria-label="Hauptnavigation">${['boxes','items','places','print'].map(k=>nav(k)).join('')}</nav>
  <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button>
  <button class="profile" data-action="trash" aria-label="Papierkorb" title="Papierkorb">${I('trash-2',20)}</button>
  <button class="profile" data-action="about" aria-label="Über Sortlist" title="Über Sortlist">${I('settings',21)}</button></div></div>`;
@@ -192,13 +195,15 @@ function layout(){
 function render(){
  layout();
  let isBox=page==='boxes',isLabel=page==='print',canFilter=isBox||page==='items';
- let numb=isBox?db.boxes.length:page==='items'?db.boxes.flatMap(b=>b.items).length:db.places.length;
- let action=isBox?'newbox':page==='places'?'newplace':isLabel?'print-preview':'newitem';
- let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'Druckvorschau':'Hinzufügen';
+ const contents=page==='items'||page==='categories';
+ let numb=isBox?db.boxes.length:db.places.length;
+ let action=isBox?'newbox':page==='places'?'newplace':isLabel?'print-preview':page==='categories'?'newcategory':'newitem';
+ let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'Druckvorschau':page==='categories'?'Neue Kategorie':'Hinzufügen';
  let filt=where||missingOnly||kind!=='all'||sort!=='number';
  $('#main').innerHTML=`<div class="wrap content">
- <div class="heading"><h1>${pages[page][2]}${!isLabel?` <span>${numb}</span>`:''}</h1>
+ <div class="heading"><h1>${contents?'Inhalte':pages[page][2]}${!isLabel&&!contents?` <span>${numb}</span>`:''}</h1>
  <button class="primary" data-action="${action}" ${isLabel&&!selection.size?'disabled':''}>${I(isLabel?'printer':'plus',21)}${add}</button></div>
+ ${contents?itemTabs():''}
  ${canFilter?`<div class="bar"><label class="search">${I('search',21)}
  <input id="q" type="search" autocomplete="off" placeholder="${isBox?(window.innerWidth<435?'Kisten und Inhalte':'Kisten und Inhalte durchsuchen'):'Gegenstände suchen'}" aria-label="Inventar durchsuchen" value="${E(term)}">${term?'':'<kbd>/</kbd>'}</label>
  <button class="outline filters ${filt?'on':''}" data-action="filter" aria-label="Filtern und sortieren">${I('sliders-horizontal',18)}<span>Filter</span></button>
@@ -232,10 +237,9 @@ function card(b,matches){
  </button><button class="qrbtn" data-action="qr" data-id="${b.id}" aria-label="QR-Code ${b.code}" title="QR-Code anzeigen">${I('qr-code',19)}</button>
  </article>`
 }
-const commonCategories=['Kabel','Werkzeug','Elektronik','Computerzubehör','Haushalt'];
 const commonConnectors=['USB-C','USB-A','USB-B','Micro-USB','Mini-USB','Lightning','HDMI','DisplayPort','RJ45','Klinke 3,5 mm','Cinch','Schuko'];
 const categoryKey=value=>value.trim().normalize('NFC').toLocaleLowerCase('de');
-const itemCategory=a=>a.category?'category:'+categoryKey(a.category):'none';
+const itemCategory=name=>name?'category:'+categoryKey(name):'none';
 const byName=(a,b)=>a.localeCompare(b,'de',{numeric:true});
 const byFavorite=(a,b)=>Number(b.favorite)-Number(a.favorite);
 const hasCable=a=>!!(a?.connector_a||a?.connector_b||a?.length_cm);
@@ -249,16 +253,36 @@ function choices(values,key){
  }
  return [...unique.values()].sort(byName);
 }
-function categories(){
- return choices(db.boxes.flatMap(b=>b.items.map(a=>a.category)),categoryKey);
+function selectedCategory(){
+ return categoryFilter&&db.categories.find(name=>itemCategory(name)===categoryFilter);
+}
+function itemTabs(){
+ const amounts={items:db.boxes.reduce((n,b)=>n+b.items.length,0),categories:db.categories.length};
+ return `<nav class="item-tabs" aria-label="Inhalte">${['items','categories'].map(k=>
+  `<button data-action="page" data-id="${k}" ${page===k?'aria-current="page"':''}>${pages[k][0]} <span>${amounts[k]}</span></button>`
+ ).join('')}</nav>`;
+}
+function categoryList(){
+ const names=db.categories,counts=new Map();
+ if(!names.length)return `<div class="nothing">${I('tag',40)}<h2>Noch keine Kategorien</h2>
+ <p class="hint">Lege hier Kategorien an, die du bei deinen Gegenständen auswählen kannst.</p>
+ <button class="link" data-action="newcategory">Erste Kategorie anlegen</button></div>`;
+ for(const b of db.boxes)for(const a of b.items){
+   if(a.category)counts.set(a.category,(counts.get(a.category)||0)+1);
+ }
+ return `<div class="rows">${names.map(name=>`
+  <button class="row rowbody category-row" data-action="bycategory" data-id="${E(name)}">
+   <span class="itemicon">${I('tag',18)}</span><b>${E(name)}</b>
+   <small>${howMany(counts.get(name)||0)}</small>${I('chevron-right',17)}
+  </button>`).join('')}</div>`;
 }
 function connectors(){
  const used=db.boxes.flatMap(b=>b.items.flatMap(a=>[a.connector_a,a.connector_b]));
  return choices([...commonConnectors,...used],normalize);
 }
 function itemFilters(){
- const options=categories().map(name=>['category:'+categoryKey(name),name]);
- // If an edit removed the last item in a category, do not leave an invisible filter.
+ const options=db.categories.map(name=>[itemCategory(name),name]);
+ // A reset of the test inventory may remove the active category.
  if(categoryFilter&&categoryFilter!=='none'&&!options.some(([key])=>key===categoryFilter))categoryFilter='';
  const summary=cableFilter?[cableFilter.a,cableFilter.b,cableFilter.minCm?'ab '+meters(cableFilter.minCm)+' m':''].filter(Boolean).join(' · '):'';
  return `<div class="item-filters" role="group" aria-label="Gegenstände filtern">
@@ -280,6 +304,7 @@ function matchItem(match,a,...context){
 }
 function results(){
  const el=$('#results');
+ if(page==='categories'){el.innerHTML=categoryList();return}
  const match=createMatcher(term);
  let html='';
  let list=db.boxes.filter(b=>!where||where===b.loc);
@@ -296,12 +321,15 @@ function results(){
   if(cards.length)html=`<div class="tiles ${mode}">${cards.join('')}</div>`;
  } else if(page==='items'){
   const items=list.flatMap(b=>b.items.filter(a=>
-    (!favoritesOnly||a.favorite)&&(!missingOnly||a.missing)&&(!categoryFilter||itemCategory(a)===categoryFilter)&&
+    (!favoritesOnly||a.favorite)&&(!missingOnly||a.missing)&&(!categoryFilter||itemCategory(a.category)===categoryFilter)&&
     (kind==='all'||(kind==='counted')===(a.n!=null))&&
     (!cableFilter||matchesCable(a,cableFilter))&&matchItem(match,a,b.code,b.name,loc(b),b.stack||'')
   ).map(a=>[b,a]));
   items.sort(([,a],[,b])=>byFavorite(a,b)||(sort==='name'?byName(a.name,b.name):0));
   if(items.length)html=`<div class="rows">${items.map(([b,a])=>row(b,a,true)).join('')}</div>`;
+  else if(selectedCategory()&&!term.trim()&&!where&&kind==='all'&&!favoritesOnly&&!missingOnly&&!cableFilter)
+    html=`<div class="nothing">${I('tag',40)}<h2>Noch keine Gegenstände in „${E(selectedCategory())}“</h2>
+      <button class="link" data-action="newitem">Gegenstand hinzufügen</button></div>`;
  } else if(page==='places'){
   html=`<div class="locations">${db.places.map(p=>{
     const bs=db.boxes.filter(b=>b.loc===p.id);
@@ -439,10 +467,25 @@ function readLength(form){
  }
  return cm;
 }
-function itemFields(a){
- const list=choices([...categories(),...commonCategories],categoryKey);
- return `${field('category','Kategorie (optional)',a?.category,'Auswählen oder eigene eingeben','maxlength="45" list="category-list" autocomplete="off"')}
- ${suggestions('category-list',list)}
+function categoryForm(){
+ modal('Neue Kategorie',`<form id="categoryform">
+ ${field('name','Bezeichnung','','z. B. Computerzubehör','required maxlength="45" autocomplete="off"')}
+ ${submit('Kategorie anlegen')}</form>`);
+ $('#categoryform').onsubmit=e=>{
+   e.preventDefault();
+   const name=e.target.elements.namedItem('name').value.trim(),before=db.categories;
+   if(!name)return fail('Bitte gib eine Bezeichnung ein.');
+   write('POST','categories',{name},null,saved=>{
+     close();toast(before.includes(saved)?'Schon vorhanden als „'+saved+'“':'Kategorie angelegt');
+   });
+ };
+}
+// Stored names are trimmed. A leading space keeps this option distinct from any name.
+const newCategory=' new';
+function itemFields(a,preselect){
+ const options=[['','Ohne Kategorie'],...db.categories.map(name=>[name,name]),[newCategory,'+ Neue Kategorie …']];
+ return `<label>Kategorie (optional)${select('category',options,a?.category??preselect)}</label>
+ <div hidden>${field('new_category','Neue Kategorie','','z. B. Computerzubehör','required disabled maxlength="45" autocomplete="off"')}</div>
  <details class="cable-details" ${hasCable(a)?'open':''}>
   <summary>${I('cable',19)}Anschlüsse und Kabellänge${I('chevron-down',17)}</summary>
   <div class="cable-ends">
@@ -884,13 +927,18 @@ function itemForm(k,itemId){
  ${photoField(true)}
  <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.code+' · '+title(v)]),b.id)}</label>
  ${field('qty','Stückzahl (optional)',a?(a.n??''):1,'Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
- ${itemFields(a)}
+ ${itemFields(a,!k?selectedCategory():'')}
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
  <label class="check-line"><input type="checkbox" name="missing" ${a?.missing?'checked':''}>Als vermisst markieren</label>
  ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
  </form>`,active?()=>detail(b.id):null);
  const form=$('#itemform');
  const photo=photoEditor(form,a?.img);
+ form.elements.category.onchange=()=>{
+   const input=form.elements.new_category;
+   input.disabled=input.closest('div').hidden=form.elements.category.value!==newCategory;
+   if(!input.disabled)input.focus();
+ };
  if(!a)duplicateHints(form,photo);
  form.onsubmit=e=>{
    e.preventDefault();
@@ -902,7 +950,9 @@ function itemForm(k,itemId){
    if(length_cm===undefined)return;
    const connector_a=f.get('connector_a').trim(),connector_b=f.get('connector_b').trim();
    if([connector_a,connector_b].some(v=>v&&!normalize(v)))return fail('Gib für den Anschluss einen Namen ein, z. B. USB-C.');
-   const data={...fields,box:target.id,missing:f.has('missing'),category:f.get('category').trim(),connector_a,connector_b,length_cm,...photo()};
+   const category=(f.get('new_category')??f.get('category')).trim();
+   if(f.has('new_category')&&!category)return fail('Bitte gib eine Bezeichnung für die Kategorie ein.');
+   const data={...fields,box:target.id,missing:f.has('missing'),category,connector_a,connector_b,length_cm,...photo()};
    write(a?'PUT':'POST',a?'items/'+a.id:'items',data,a,()=>{
      if(active||!a||target!==b)detail(target.id);
      else{close();toast('Gespeichert in '+target.code)}
@@ -1019,7 +1069,7 @@ function scan(){
   }catch{stop();if(!cancelled){msg.classList.remove('running');msg.innerHTML='Kamera nicht verfügbar. Öffne ein Foto oder gib die Kistennummer ein.'}}
  };
 }
-function toPage(k){close();resetFilter();page=k;render();window.scrollTo(0,0)}
+function toPage(k,category=''){close();resetFilter();categoryFilter=category;page=k;render();window.scrollTo(0,0)}
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-action]');if(!btn)return;
  const {action,id:k,key:ix}=btn.dataset;
@@ -1041,6 +1091,8 @@ document.addEventListener('click',async e=>{
  const b=box(k),a=b?.items.find(i=>i.id===Number(ix));
  switch(action){
   case 'page':toPage(k);break;
+  case 'newcategory':categoryForm();break;
+  case 'bycategory':toPage('items',itemCategory(k));break;
   case 'mode':mode=k;render();break;
   case 'box':detail(k);break;
   case 'qr':showCode(k);break;

@@ -92,6 +92,7 @@ class MirrorUI(unittest.TestCase):
                 return
             # The installed 0.5.x app has no stack, color or missing fields yet.
             inventory = response.json()
+            inventory.pop("categories", None)  # No separate catalog through 0.6.1.
             for place in inventory["places"]:
                 place.pop("color", None)
             for box in inventory["boxes"]:
@@ -124,6 +125,29 @@ class MirrorUI(unittest.TestCase):
         response = self.page.request.post(self.main + "items", data={"box": "K01", "name": name, **details})
         self.assertTrue(response.ok, response.text())
         return response.json()["inventory"]
+
+    def test_category_picker_over_legacy_inventory(self):
+        main = self.add_main("Maus", category="Computerzubehör")
+        self.page.goto(self.origin + PANEL)
+        self.app.locator('#mobile [data-id="items"]').tap()
+        self.app.locator('#main [data-id="categories"]').tap()
+        row = self.app.locator(".category-row")
+        expect(row).to_contain_text("Computerzubehör")
+        row.tap()
+        self.app.locator("#results .rowbody").tap()
+        picker = self.sheet.locator('select[name="category"]')
+        expect(picker).to_have_value("Computerzubehör")
+        picker.select_option(label="+ Neue Kategorie …")
+        self.sheet.locator('[name="new_category"]').fill("Nur im Test")
+        self.sheet.locator('button[type="submit"]').tap()
+        expect(self.sheet).not_to_be_visible()
+        self.page.reload()
+        self.app.locator('#mobile [data-id="items"]').tap()
+        self.app.locator('#main [data-id="categories"]').tap()
+        expect(row).to_have_count(2)
+        row.filter(has_text="Nur im Test").tap()
+        expect(self.app.locator("#results .rowbody")).to_contain_text("Maus")
+        self.assertEqual(self.page.request.get(self.main + "inventory").json(), main)
 
     def test_one_way_changes_live_updates_and_reset(self):
         self.page.goto(self.origin + PANEL)

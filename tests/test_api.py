@@ -60,6 +60,55 @@ class InventoryTests(unittest.TestCase):
             result = response.json()
             return result["id"], result["inventory"]
 
+    def test_category_picker_without_items_and_old_clients(self):
+        state = self.read()
+        self.assertEqual(state["categories"], [])
+        for value in ("", "  ", "x" * 46, "USB\0Kabel", None):
+            self.write("POST", "categories", {"name": value}, status=422)
+        name, first = self.write("POST", "categories", {"name": "  Computer   Zubehör "})
+        self.assertEqual(name, "Computer Zubehör")
+        self.assertEqual(first["version"], state["version"] + 1)
+        self.assertEqual(first["categories"], [name])
+        with TestClient(create_app(self.path), client=SUPERVISOR) as second:
+            self.assertEqual(self.read(second), first)
+        for variant in ("COMPUTERZUBEHOER", "PC-Zubehör", "computer-zubeho\u0308r"):
+            self.assertEqual(self.write("POST", "categories", {"name": variant}), (name, first))
+        ident, state = self.write("POST", "items", {**ITEM, "category": "PC Zubehör"})
+        item = item_in(state, "K01", ident)
+        self.assertEqual(item["category"], name)
+        path = f"items/{ident}"
+        _, state = self.write("PUT", path, {**ITEM, "category": "Kabel"}, item)
+        self.assertCountEqual(state["categories"], [name, "Kabel"])
+        self.write("PUT", path, {**ITEM, "category": "Veraltet"}, item, status=412)
+        _, state = self.write("PUT", path, {**ITEM, "category": ""}, item_in(state, "K01", ident))
+        self.assertEqual(item_in(state, "K01", ident)["category"], "")
+        self.assertCountEqual(state["categories"], [name, "Kabel"])
+
+    def test_migration_from_061_reuses_names_and_preserves_every_item(self):
+        original = ["Luefter", "Lüfter", "Lüfter", "USB-A", "USB-C", "LAN Kabel", "Netzwerkkabel",
+                    "WLAN-Kabel", "Photozubehör", "Foto-Zubehoer", "2-5 mm", "25 mm", "", "  "]
+        expected = ["Lüfter", "Lüfter", "Lüfter", "USB-A", "USB-C", "LAN Kabel", "LAN Kabel",
+                    "WLAN-Kabel", "Photozubehör", "Photozubehör", "2-5 mm", "25 mm", "", ""]
+        with closing(sqlite3.connect(self.path)) as conn:
+            conn.executescript("DROP TABLE categories; PRAGMA user_version=6; UPDATE inventory SET version=12;")
+            for ident, category in enumerate(original, 1):
+                conn.execute("INSERT INTO items(id,box_id,name,quantity,note,category,rev) VALUES(?,?,?,?,?,?,5)",
+                             (ident, 1 + ident % 2, f"Teil {ident}", ident, "Notiz", category))
+            conn.execute("INSERT INTO item_photos(item_id,photo,thumb) VALUES(1,X'FF00',X'00')")
+            conn.commit()
+        with TestClient(create_app(self.path), client=SUPERVISOR) as upgraded:
+            state = self.read(upgraded)
+            self.assertEqual(state["version"], 13)
+            self.assertCountEqual(state["categories"], set(expected) - {""})
+            for ident, name in enumerate(expected, 1):
+                item = item_in(state, "K02" if ident % 2 else "K01", ident)
+                self.assertEqual((item["name"], item["n"], item["note"], item["category"]),
+                                 (f"Teil {ident}", ident, "Notiz", name))
+                self.assertEqual(item["rev"], 5 + (original[ident - 1] != name))
+            self.assertEqual(upgraded.get(item_in(state, "K02", 1)["img"]).content, b"\xff\0")
+        with TestClient(create_app(self.path), client=SUPERVISOR) as restarted:
+            self.assertEqual(self.read(restarted), state)
+
     def test_ingress_ignores_forwarded_address(self):
         with TestClient(self.app, client=("192.0.2.1", 4800)) as outsider:
             headers = {"X-Forwarded-For": SUPERVISOR[0], "X-Remote-User-Id": "test"}

@@ -36,7 +36,7 @@ class TestChannel(unittest.TestCase):
                 self.assertEqual((app / "www" / name).read_bytes(), (original / "www" / name).read_bytes())
             for name in ("icon.png", "logo.png"):
                 self.assertTrue((app / name).read_bytes().startswith(b"\x89PNG"))
-            for name in ("server.py", "database.py", "trash.py", "schema.sql", "Dockerfile", "www/app.js"):
+            for name in ("server.py", "database.py", "categories.py", "trash.py", "schema.sql", "Dockerfile", "www/app.js"):
                 self.assertEqual((app / name).read_bytes(), (original / name).read_bytes())
             self.assertEqual((original / "config.yaml").read_text("utf-8"), config)
             with self.assertRaises(ValueError):

@@ -56,6 +56,7 @@ class TrashTests(unittest.TestCase):
             with closing(sqlite3.connect(self.path)) as source, closing(sqlite3.connect(path)) as old:
                 source.backup(old)
                 old.executescript("""
+                    DROP TABLE categories;
                     DROP INDEX box_slots;
                     ALTER TABLE boxes DROP COLUMN position;
                     ALTER TABLE boxes DROP COLUMN stack;
@@ -71,7 +72,9 @@ class TrashTests(unittest.TestCase):
                 if version == 4:
                     old.executescript("DROP TABLE trash; PRAGMA user_version=4;")
             with TestClient(create_app(path), client=SUPERVISOR) as upgraded:
-                self.assertEqual(upgraded.get("/api/inventory").json(), deleted["inventory"])
+                expected = deleted["inventory"]
+                self.assertEqual(upgraded.get("/api/inventory").json(),
+                                 {**expected, "version": expected["version"] + 1})
                 self.assertEqual(upgraded.get(item["img"]).content, photo)
                 self.assertEqual(upgraded.get("/api/trash").json()["entries"],
                                  self.entries() if version == 5 else [])
@@ -79,6 +82,19 @@ class TrashTests(unittest.TestCase):
                     saved = upgraded.post(f"/api/trash/{deleted['trash_id']}/restore", json={}).json()
                     box = find(saved["inventory"]["boxes"], "K02")
                     self.assertEqual((box["stack"], box["position"]), ("", None))
+
+    def test_archived_legacy_category_is_matched_on_restore(self):
+        saved = self.api("POST", "items", {**ITEM, "category": "Werkzeuge"})
+        item = item_in(saved["inventory"], "K01", saved["id"])
+        deleted = self.api("DELETE", f"items/{item['id']}", record=item)
+        with closing(sqlite3.connect(self.path)) as conn:
+            conn.executescript("DROP TABLE categories; PRAGMA user_version=6;")
+        with TestClient(create_app(self.path), client=SUPERVISOR) as upgraded:
+            self.assertEqual(upgraded.get("/api/inventory").json()["categories"], [])
+            upgraded.post("/api/categories", json={"name": "Werkzeug"}).raise_for_status()
+            state = upgraded.post(f"/api/trash/{deleted['trash_id']}/restore", json={}).json()["inventory"]
+            self.assertEqual(state["categories"], ["Werkzeug"])
+            self.assertEqual(item_in(state, "K01", item["id"])["category"], "Werkzeug")
 
     def test_restore_item_after_restart_preserves_all_fields_and_both_images(self):
         added = self.api("POST", "items", {**ITEM, **CABLE, "missing": True, "img": jpeg((480, 320))})

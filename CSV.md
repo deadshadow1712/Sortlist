@@ -12,6 +12,8 @@ Die zehn leeren Startkisten werden nur bei einer fabrikneuen Installation durch 
 
 Eine identische Zeile in derselben Kiste zählt als bereits vorhanden. Enthält die Datei zwei gleiche Gegenstände und die Kiste erst einen, ergänzt Sortlist den zweiten. Bei einer **anderen Menge oder anderen Details** entsteht ein zusätzlicher Eintrag. Der bisherige Eintrag bleibt erhalten. Für eine genaue Wiederherstellung nutze eine frische Installation.
 
+Die Spalte `Kategorie` sichert die Zuordnung am Gegenstand. Sortlist erkennt beim Import auch [alternative Schreibweisen](sortlist/DOCS.md#kategorien). Eine Kategorie ohne Gegenstände hat keine eigene CSV-Zeile. Sie ist im vollständigen App-Backup enthalten.
+
 ## Festes Dateiformat
 
 Die Versionsnummer der Datei bleibt **1**, unabhängig von der App-Version. Die Tests in `tests/test_csv_backup.py` prüfen das Einlesen einer fest hinterlegten v1-Datei und den exakten Export. Neue Dateiformate brauchen eine eigene Versionsnummer. Der v1-Import muss dabei erhalten bleiben.
