@@ -35,6 +35,7 @@ function loadPaper() {
 export function createPrintOptions({icon, modal, close, getAppSlug}) {
   let {current, saved, favorites} = loadPaper()
   let skip = 0
+  let mapOpen = true
   let root, boxes, previewButton
   const get = selector => root.querySelector(selector)
 
@@ -71,7 +72,11 @@ export function createPrintOptions({icon, modal, close, getAppSlug}) {
       if (!items.length) continue
       const group = document.createElement('optgroup')
       group.label = title
-      for (const f of items) group.append(new Option(f.name, f.id))
+      for (const f of items) {
+        // Keep the product number visible in narrow native selects.
+        const label = f.name.endsWith(' ' + f.id) ? f.id + ' · ' + f.name.slice(0,-f.id.length-1) : f.name
+        group.append(new Option(label, f.id))
+      }
       choose.append(group)
     }
     if (!favorites.has('custom')) choose.add(new Option('Eigenes Format …','custom'))
@@ -154,13 +159,22 @@ export function createPrintOptions({icon, modal, close, getAppSlug}) {
           <button type="button" aria-label="Ein Feld mehr">${icon('plus',17)}</button>
         </div>
       </div>
-      <p id="label-start" aria-live="polite"></p>
-      <p id="label-reuse" hidden>Bei abgelösten Etiketten kann sich der Bogen im Drucker verfangen. Avery und HERMA empfehlen einen einzigen Durchlauf.</p>
+      <div class="label-position">
+        <p id="label-start" aria-live="polite"></p>
+        <button type="button" class="link" id="label-reset" hidden>${icon('rotate-ccw',15)}Ab Feld 1</button>
+      </div>
     </div>
-    <div class="label-map">
-      <div class="label-map-heading"><b>Startfeld wählen</b><span>Erster Bogen</span></div>
+    <details class="label-map" ${mapOpen?'open':''}>
+      <summary>
+        <span class="label-map-heading"><b>Startfeld wählen</b><span>Erster Bogen</span>${icon('chevron-down',17)}</span>
+        <span class="label-usage">
+          <span class="label-track" aria-hidden="true"><i></i><i></i></span>
+          <span class="label-breakdown"></span>
+        </span>
+      </summary>
       <div id="label-grid" role="group" aria-label="Erstes Feld zum Drucken"></div>
-    </div>`
+    </details>
+    <p id="label-reuse" hidden>Bei abgelösten Etiketten kann sich der Bogen im Drucker verfangen. Avery und HERMA empfehlen einen einzigen Durchlauf.</p>`
 
     const choose = get('#label-format')
     renderFormats()
@@ -184,11 +198,33 @@ export function createPrintOptions({icon, modal, close, getAppSlug}) {
       current.cutLines ? 'mit Schnittlinien' : current.columns + ' × ' + current.rows + ' Felder'
     ].filter(Boolean).join(' · ')
     const input = get('#label-skip')
-    input.oninput = () => update(boxes)
+    input.oninput = () => {
+      update(boxes)
+      if (input.validity.valid) revealStart()
+    }
+    get('#label-reset').onclick = () => {
+      move(-skip)
+      get('.label-map summary').focus({preventScroll:true})
+    }
     get('.label-step button:first-child').onclick = () => move(-1)
     get('.label-step button:last-child').onclick = () => move(1)
     const grid = get('#label-grid')
+    get('.label-map').ontoggle = event => {
+      mapOpen = event.currentTarget.open
+      if (mapOpen) revealStart()
+    }
     grid.style.setProperty('--columns', current.columns)
+    // Keep even large custom sheets to one Tab stop.
+    grid.onkeydown = event => {
+      const {key} = event
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      const deltas = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-current.columns, ArrowDown:current.columns,
+        Home:-skip, End:total-1-skip}
+      if (!Object.hasOwn(deltas, key)) return
+      event.preventDefault()
+      move(deltas[key])
+      grid.children[skip].focus({preventScroll:true})
+    }
     for (let index = 0; index < total; index++) {
       const slot = document.createElement('button')
       slot.type = 'button'
@@ -200,17 +236,27 @@ export function createPrintOptions({icon, modal, close, getAppSlug}) {
       grid.append(slot)
     }
     update(boxes)
+    revealStart()
   }
 
   function move(delta) {
     const input = get('#label-skip')
     input.value = Math.max(0, Math.min(capacity(current)-1, skip+delta))
     update(boxes)
-    const first = get('[data-slot="'+skip+'"]')
+    revealStart()
+  }
+
+  function revealStart() {
     const grid = get('#label-grid')
-    if (first.offsetTop < grid.scrollTop || first.offsetTop + first.offsetHeight > grid.scrollTop + grid.clientHeight) {
-      grid.scrollTop = first.offsetTop
-    }
+    const first = grid.children[skip]
+    if (!grid.clientHeight) return
+    // Only scroll the map, never the outer Home Assistant panel.
+    if (first.offsetTop < grid.scrollTop) grid.scrollTop = first.offsetTop
+    if (first.offsetTop + first.offsetHeight > grid.scrollTop + grid.clientHeight)
+      grid.scrollTop = first.offsetTop + first.offsetHeight - grid.clientHeight
+    if (first.offsetLeft < grid.scrollLeft) grid.scrollLeft = first.offsetLeft
+    if (first.offsetLeft + first.offsetWidth > grid.scrollLeft + grid.clientWidth)
+      grid.scrollLeft = first.offsetLeft + first.offsetWidth - grid.clientWidth
   }
 
   function update(selected) {
@@ -225,8 +271,16 @@ export function createPrintOptions({icon, modal, close, getAppSlug}) {
     input.setAttribute('aria-invalid', !valid)
     status.classList.toggle('label-error', !valid)
     status.textContent = valid
-      ? 'Start bei Feld ' + (skip+1) + ' · ' + pages + (pages === 1 ? ' Seite' : ' Seiten')
+      ? 'Feld ' + (skip+1) + ' · ' + (pages ? pages + (pages === 1 ? ' Seite' : ' Seiten') : 'Keine Auswahl')
       : 'Gib eine ganze Zahl von 0 bis ' + (total - 1) + ' ein.'
+    get('#label-reset').hidden = valid && !skip
+    const used = Math.min(count, total-skip)
+    const usage = get('.label-usage')
+    usage.hidden = !valid
+    usage.style.setProperty('--skip-width', 100 * skip / total + '%')
+    usage.style.setProperty('--used-width', 100 * used / total + '%')
+    get('.label-breakdown').textContent = (skip ? skip + ' ausgelassen · ' : '') +
+      used + ' zum Druck · ' + (total-skip-used) + ' frei'
     get('#label-reuse').hidden = !valid || skip === 0 || current.cutLines || current.id === 'custom'
     get('.label-step button:first-child').disabled = valid && skip === 0
     get('.label-step button:last-child').disabled = valid && skip === total-1
@@ -236,6 +290,7 @@ export function createPrintOptions({icon, modal, close, getAppSlug}) {
       const code = valid && i >= skip ? boxes[i-skip]?.code : null
       slot.className = valid && i < skip ? 'skipped' : code ? 'used' : ''
       slot.textContent = code || i+1
+      slot.tabIndex = i === skip ? 0 : -1
       slot.setAttribute('aria-label', 'Ab Feld ' + (i+1) + ' drucken' + (code ? ' · ' + code : ''))
       slot.setAttribute('aria-pressed', valid && i === skip)
       slot.title = 'Zeile ' + (Math.floor(i / current.columns)+1) + ', Spalte ' + (i%current.columns+1)

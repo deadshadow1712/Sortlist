@@ -2,6 +2,12 @@
 
 ## 0.7.0
 
+- Unter **Meine Kisten** wechselst du zwischen allen, belegten und leeren Kisten. Sortlist merkt sich Raster oder Liste auf dem Gerät. Die Suche in einer geöffneten Kiste erreichst du über die Lupe.
+- Tippe unter **Inhalte** auf die Kistennummer, um direkt zur Kiste zu springen. Bei langen Formularen bleibt der Speichern-Knopf erreichbar.
+- Das Diagrammsymbol oben öffnet die Statistik. Tippe auf einen Lagerort oder eine Kategorie für die passenden Einträge.
+- Bei den Etiketten zeigt der erste Bogen belegte und freie Felder. Mit **Ab Feld 1** setzt du die Startposition zurück.
+- Ab fünf gelöschten Einträgen kannst du den Papierkorb durchsuchen. Kurze Animationen zeigen Änderungen an. Sortlist beachtet die Einstellung für reduzierte Bewegung.
+
 - Über **+ → Serie** erfasst du mehrere Gegenstände in derselben Kiste, ohne das Formular jedes Mal neu zu öffnen.
 - Mit **+ → Spracheingabe** kannst du Bezeichnung, Menge und Kiste diktieren und vor dem Speichern prüfen.
 - In der **Draufsicht** markierst du Gegenstände von Hand auf dem Kistenfoto und öffnest sie später per Fingertipp.

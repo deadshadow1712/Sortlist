@@ -1,6 +1,6 @@
 name: Sortlist Test
 slug: sortlist
-version: "0.7.0-test.129"
+version: "0.7.0-test.134"
 description: Testumgebung für Sortlist 0.7.0 mit getrennten Teständerungen.
 url: https://github.com/deadshadow1712/Sortlist
 arch:

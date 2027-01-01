@@ -1,4 +1,5 @@
 import {readTrash} from './api.js'
+import {createMatcher} from './search.js'
 
 const kinds = {item: ['layers', 'Gegenstand'], box: ['package', 'Kiste'], place: ['map-pin', 'Lagerort']}
 const date = new Intl.DateTimeFormat('de-DE', {day:'2-digit', month:'2-digit', year:'numeric',
@@ -18,7 +19,7 @@ export function createTrash({icon, escape, modal, confirmDialog, select, write, 
       cableDescription(entry), entry.note].filter(Boolean).join(' · ')
     const urgent = entry.expires_at - serverTime < 86400
     return `<article class="bin-entry">
-      <span class="itemicon">${icon(symbol,20)}</span>
+      <span class="itemicon tint-blue">${icon(symbol,20)}</span>
       <div><b>${escape(label(entry))}</b>
         <small>${escape(details)}</small>
         <small class="${urgent?'danger':''}">Endgültige Löschung am ${escape(expires)} Uhr</small>
@@ -88,9 +89,24 @@ export function createTrash({icon, escape, modal, confirmDialog, select, write, 
     root.removeAttribute('aria-busy')
     root.innerHTML = `${message ? `<div class="bin-notice" role="status">${icon('circle-check',18)}<span>${escape(message)}</span></div>` : ''}
       ${entries.length ? `<p class="bin-hint">Nach 30 Tagen löscht Sortlist die Einträge samt Fotos endgültig.</p>
+        ${entries.length > 4 ? `<label class="search">${icon('search',19)}<input type="search" autocomplete="off" placeholder="Papierkorb durchsuchen" aria-label="Papierkorb durchsuchen"></label>
+          <p role="status" class="hint" hidden>Keine Treffer im Papierkorb.</p>` : ''}
         ${entries.map(entry => row(entry, server_time)).join('')}` :
         `<div class="bin-empty">${icon('trash-2',34)}<h3>Der Papierkorb ist leer</h3>
         <p>Gelöschte Einträge bleiben hier 30 Tage lang verfügbar.</p></div>`}`
+    const filter = root.querySelector('input[type=search]')
+    if (filter) {
+      const rows = root.querySelectorAll('.bin-entry')
+      filter.oninput = () => {
+        const match = createMatcher(filter.value)
+        let found = 0
+        entries.forEach((entry,i) => {
+          rows[i].hidden = !match(label(entry),entry.parent_label,entry.category,entry.note,kinds[entry.kind][1])
+          if (!rows[i].hidden) found++
+        })
+        root.querySelector('p[role=status]').hidden = found !== 0
+      }
+    }
     root.onclick = event => {
       const button = event.target.closest('button')
       if (!button || busy()) return

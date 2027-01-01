@@ -1,7 +1,10 @@
+import {colorDot} from './organization.js'
+
 const number = new Intl.NumberFormat('de-DE')
+const percent = new Intl.NumberFormat('de-DE', {style:'percent', maximumFractionDigits:1})
 
 function summarize({places, boxes, categories}) {
-  const locations = new Map(places.map(p => [p.id, {name:p.name, boxes:0, count:0}]))
+  const locations = new Map(places.map(({id,name,color}) => [id, {id,name,color,boxes:0,count:0}]))
   const counts = new Map(categories.map(name => [name, 0]))
   let entries = 0, missing = 0, quantity = 0, unknown = 0, empty = 0
   for (const box of boxes) {
@@ -18,7 +21,7 @@ function summarize({places, boxes, categories}) {
       counts.set(name, (counts.get(name) || 0) + 1)
     }
   }
-  const byCategory = Array.from(counts, ([name, count]) => ({name:name || 'Ohne Kategorie', count}))
+  const byCategory = Array.from(counts, ([id, count]) => ({id, name:id || 'Ohne Kategorie', count}))
   const used = categories.filter(name => counts.get(name)).length
   return {entries, missing, quantity, unknown, empty, used, byPlace:[...locations.values()], byCategory}
 }
@@ -45,28 +48,44 @@ export function openStatistics({inventory, mirrored, icon, escape, modal, back, 
       <button class="outline" type="button" data-report="pdf">${icon('file-down',18)}PDF</button>
     </div>
     <p role="alert"></p>
-    <h3>Verteilung der Einträge</h3>
-    <div class="box-mode" role="group" aria-label="Einträge gruppieren">
-      <button type="button" data-group="byPlace">${icon('map-pin',16)}Lagerort</button>
-      <button type="button" data-group="byCategory">${icon('tag',16)}Kategorie</button>
+    <div class="inline">
+      <h3>Einträge nach</h3>
+      <button type="button" class="link" data-empty aria-controls="stats-list" hidden></button>
     </div>
-    <ul></ul>
+    <div class="box-mode" role="group" aria-label="Einträge gruppieren">
+      <button type="button" data-group="byPlace" aria-controls="stats-list">${icon('map-pin',16)}Lagerort</button>
+      <button type="button" data-group="byCategory" aria-controls="stats-list">${icon('tag',16)}Kategorie</button>
+    </div>
+    <ul id="stats-list"></ul>
   </div>`, back)
 
   const root = document.querySelector('#sheet .stats')
   const groups = root.querySelectorAll('[data-group]')
   const list = root.querySelector('ul')
+  const toggle = root.querySelector('[data-empty]')
+  let hideEmpty = false
   function show(group) {
     for (const button of groups) button.setAttribute('aria-pressed', button.dataset.group === group)
+    const places = group === 'byPlace'
     const rows = stats[group].sort((a,b) => b.count - a.count || a.name.localeCompare(b.name, 'de', {numeric:true}))
-    list.setAttribute('aria-label', group === 'byPlace' ? 'Einträge pro Lagerort' : 'Einträge pro Kategorie')
-    list.innerHTML = rows.map(({name,count,boxes}) => `<li>
-      <span>${escape(name)}${boxes == null ? '' : `<small>${fmt(boxes)} ${boxes === 1 ? 'Kiste' : 'Kisten'}</small>`}</span>
-      <b>${fmt(count)}</b>
-      <progress aria-hidden="true" max="${entries || 1}" value="${count}"></progress>
-    </li>`).join('') || '<li>Noch keine Kategorien angelegt.</li>'
+    toggle.hidden = !entries || !rows.some(row => !row.count)
+    toggle.textContent = hideEmpty ? 'Alle anzeigen' : 'Leere ausblenden'
+    toggle.onclick = () => { hideEmpty = !hideEmpty; show(group) }
+    list.setAttribute('aria-label', places ? 'Einträge pro Lagerort' : 'Einträge pro Kategorie')
+    list.innerHTML = rows.filter(row => !hideEmpty || row.count).map(({id,name,color,count,boxes}) => {
+      const share = entries ? percent.format(count / entries) : '–'
+      const target = places ? 'Kisten anzeigen' : 'Gegenstände anzeigen'
+      return `<li><button type="button" data-action="${places ? 'byplace' : 'bycategory'}" data-id="${escape(id)}"
+        aria-label="${escape(name)}, ${fmt(count)} ${count === 1 ? 'Eintrag' : 'Einträge'}, ${share}. ${target}">
+        <span>${colorDot(color)}${escape(name)}${places ? `<small>${fmt(boxes)} ${boxes === 1 ? 'Kiste' : 'Kisten'}</small>` : ''}</span>
+        <span class="stats-share">${share}</span><b>${fmt(count)}</b>${icon('chevron-right',17)}
+        <span class="stats-track"><progress aria-hidden="true" max="${entries || 1}" value="${count}"></progress></span>
+      </button></li>`
+    }).join('') || '<li class="hint">Noch keine Kategorien angelegt.</li>'
   }
-  for (const button of groups) button.onclick = () => show(button.dataset.group)
+  for (const button of groups) button.onclick = () => {
+    if (button.getAttribute('aria-pressed') !== 'true') show(button.dataset.group)
+  }
   show('byPlace')
 
   const reports = root.querySelectorAll('[data-report]')

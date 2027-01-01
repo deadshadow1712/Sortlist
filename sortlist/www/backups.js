@@ -9,9 +9,12 @@ export function openBackups({icon, escape, modal, back, close, toast, handleDeni
 
   function show({entries, warning}) {
     modal('Datensicherungen', `<div class="backup-list">
-      <h3>Täglich mit Fotos</h3>
-      <p class="hint">Sortlist behält bis zu sieben Tagessicherungen, drei manuelle Stände und die letzte Kopie vor einer Wiederherstellung. Nach spätestens 14 Tagen entfernt Sortlist die Kopien. Der Papierkorb bleibt außen vor.</p>
+      <h3><span class="itemicon tint-blue">${icon('archive',22)}</span>Täglich mit Fotos</h3>
       ${mirrored ? '<p class="hint">Hier sicherst du nur Teständerungen und eigene Testfotos. Daten und Fotos der Haupt-App bleiben dort.</p>' : ''}
+      <details class="cable-details">
+        <summary>${icon('info',17)}Welche Kopien bleiben erhalten?${icon('chevron-down',17)}</summary>
+        <p class="hint">Sortlist behält bis zu sieben Tagessicherungen, drei manuelle Stände und die letzte Kopie vor einer Wiederherstellung. Nach spätestens 14 Tagen entfernt Sortlist die Kopien. Der Papierkorb bleibt außen vor.</p>
+      </details>
       <p class="hint">Die Kopien liegen in dieser App. Bewahre Downloads mit persönlichen Daten geschützt auf.</p>
       ${warning ? '<p class="danger" role="alert">'+escape(warning)+'</p>' : ''}
       <button id="backup-create" class="primary wide">${icon('save',18)}Jetzt sichern</button>

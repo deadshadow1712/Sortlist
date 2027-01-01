@@ -1,4 +1,5 @@
 import {openOverview} from './overview.js';
+import {emblem, boxIllustration, changeTab, reveal, feedback} from './views.js';
 import {openSpeech, microphoneIcon} from './speech.js';
 import {openStatistics} from './statistics.js';
 import {openBackups} from './backups.js';
@@ -27,6 +28,9 @@ const trash=createTrash({icon:I,escape:E,modal,confirmDialog,select,write,handle
   inventory:()=>db,busy:()=>pending>0,cableDescription});
 let db=null, selection=new Set();
 let page='boxes',mode='grid',term='',where=0,kind='all',sort='number';
+const viewKey=panel?'sortlist-test.box-view':'sortlist.box-view';
+try{if(localStorage.getItem(viewKey)==='list')mode='list'}catch{ /* Storage may be blocked in an iframe. */ }
+let insideQuery=null,insideScroll=0;
 let favoritesOnly=false,missingOnly=false,categoryFilter='',cableFilter=null;
 let syncing=false, needsRead=false, denied=false, pending=0, queue=Promise.resolve();
 let toastTimer,active=null,back=null,stopCam=null;
@@ -192,6 +196,9 @@ function layout(){
  <button class="brand" data-action="page" data-id="boxes" aria-label="Sortlist Start"><img src="./assets/mark.svg" alt="" width="34" height="36">Sortlist</button>
  <nav aria-label="Hauptnavigation">${['boxes','items','places','print'].map(k=>nav(k)).join('')}</nav>
  <div class="tools"><button class="outline scan" data-action="scan">${I('scan-qr-code')}Scannen</button>
+ <button class="profile chart" data-action="quick-stats" aria-label="Inventarstatistik" title="Inventarstatistik">
+   <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 19v-6"/><path d="M12 19V5"/><path d="M19 19V9"/></svg>
+ </button>
  <button class="profile" data-action="trash" aria-label="Papierkorb" title="Papierkorb">${I('trash-2',20)}</button>
  <button class="profile" data-action="about" aria-label="Über Sortlist" title="Über Sortlist">${I('settings',21)}</button></div></div>`;
  $('#mobile').innerHTML=['boxes','items','scan','places','print'].map(k=>nav(k,true)).join('');
@@ -205,14 +212,15 @@ function render(){
  let add=isBox?'Neue Kiste':page==='places'?'Neuer Ort':isLabel?'Druckvorschau':page==='categories'?'Neue Kategorie':'Hinzufügen';
  let filt=where||missingOnly||kind!=='all'||sort!=='number';
  $('#main').innerHTML=`<div class="wrap content">
- <div class="heading"><h1>${contents?'Inhalte':pages[page][2]}${!isLabel&&!contents?` <span>${numb}</span>`:''}</h1>
+ <div class="heading"><h1>${contents?'Inhalte':pages[page][2]}${!contents?` <span>${isLabel?selection.size:numb}</span>`:''}</h1>
  <button class="primary" data-action="${action}" ${isLabel&&!selection.size?'disabled':''}>${I(isLabel?'printer':'plus',21)}${add}</button></div>
  ${contents?itemTabs():''}
  ${canFilter?`<div class="bar"><label class="search">${I('search',21)}
- <input id="q" type="search" autocomplete="off" placeholder="${isBox?(window.innerWidth<435?'Kisten und Inhalte':'Kisten und Inhalte durchsuchen'):'Gegenstände suchen'}" aria-label="Inventar durchsuchen" value="${E(term)}">${term?'':'<kbd>/</kbd>'}</label>
+ <input id="q" type="search" autocomplete="off" placeholder="${isBox?'Kisten und Inhalte':'Gegenstände suchen'}" aria-label="Inventar durchsuchen" value="${E(term)}"><kbd>/</kbd></label>
  <button class="outline filters ${filt?'on':''}" data-action="filter" aria-label="Filtern und sortieren">${I('sliders-horizontal',18)}<span>Filter</span></button>
  ${isBox?`<div class="switch" role="group" aria-label="Darstellung">${['grid','list'].map((m,i)=>`<button aria-label="${i?'Listenansicht':'Rasteransicht'}" aria-pressed="${mode===m}" data-action="mode" data-id="${m}">${I(i?'list':'layout-grid',20)}</button>`).join('')}</div>`:''}</div>`:''}
  ${page==='items'?itemFilters():''}
+ ${canFilter?'<div id="result-tools"></div>':''}
  ${isLabel?`<section class="paper" aria-label="Druckeinstellungen"></section>
  <div class="label-selection"><b id="num">${selection.size} ausgewählt</b><button class="link" data-action="selectall">${selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen'}</button></div>
  <p class="label-tip">Drucke bei 100 % ohne Seitenanpassung. Prüfe die Position zuerst auf Normalpapier.</p>`:''}
@@ -223,20 +231,20 @@ function render(){
  if(page==='items')$('#category-filter').onchange=e=>{
    categoryFilter=e.target.value;
    e.target.classList.toggle('on',!!categoryFilter);
-   results();
+   results();reveal($('#results'));
  };
  results();
 }
 function visual(b,s=''){
  const im=b.img;
- let pic=typeof im==='string'?`<img class="real" loading="lazy" decoding="async" alt="" src="${E(im)}">`:im>=0?`<div class="stock p${im}"></div>`:`<div class="unused">${I('package-open',55)}</div>`;
+ let pic=typeof im==='string'?`<img class="real" loading="lazy" decoding="async" alt="" src="${E(im)}">`:im>=0?`<div class="stock p${im}"></div>`:boxIllustration(b,I);
  return `<div class="art ${s}">${pic}</div>`
 }
 function card(b,matches){
  return `<article class="card">
  <button class="tile" data-action="box" data-id="${b.id}" aria-label="${b.code} ${E(title(b))} öffnen">
  ${visual(b)}<span class="code">${colorDot(placeOf(b)?.color)}${b.code}</span>
- <div class="caption"><strong>${E(title(b))}</strong><div class="sub">${I('map-pin',16)}<span>${E(loc(b))}</span><em>·</em>${howMany(b.items.length)}</div>
+ <div class="caption"><strong>${E(title(b))}</strong><div class="sub">${I('map-pin',16)}<span>${E(loc(b))}</span><small title="${howMany(b.items.length)}" aria-label="${howMany(b.items.length)}">${I('layers',14)}${b.items.length||'Leer'}</small></div>
  ${matches.length?`<div class="match">${I('search',14)}${E(matches[0].name)}${matches.length>1?' u. a.':''}</div>`:''}</div>
  </button><button class="qrbtn" data-action="qr" data-id="${b.id}" aria-label="QR-Code ${b.code}" title="QR-Code anzeigen">${I('qr-code',19)}</button>
  </article>`
@@ -274,9 +282,9 @@ function categoryList(){
  for(const b of db.boxes)for(const a of b.items){
    if(a.category)counts.set(a.category,(counts.get(a.category)||0)+1);
  }
- return `<div class="rows">${names.map(name=>`
+ return `<div class="categories">${names.map(name=>`
   <button class="row rowbody category-row" data-action="bycategory" data-id="${E(name)}">
-   <span class="itemicon">${I('tag',18)}</span><b>${E(name)}</b>
+   ${emblem(name,I)}<b>${E(name)}</b>
    <small>${howMany(counts.get(name)||0)}</small>${I('chevron-right',17)}
   </button>`).join('')}</div>`;
 }
@@ -306,22 +314,41 @@ function cableDescription(a){
 function matchItem(match,a,...context){
  return match(a.name,a.note,a.category,a.connector_a,a.connector_b,a.length_cm?meters(a.length_cm)+' m':'',...context);
 }
+function resultTools(boxes,total,filtered){
+ const root=$('#result-tools');
+ if(!root)return;
+ const empty=page==='boxes'?boxes.filter(b=>!b.items.length).length:0;
+ const kinds=[['all','Alle',boxes.length],['full','Belegt',boxes.length-empty],['empty','Leer',empty]];
+ const chips=[];
+ if(where)chips.push(['place',db.places.find(p=>p.id===where)?.name]);
+ if(page==='items'&&kind!=='all')chips.push(['kind',kind==='counted'?'Mit Stückzahl':'Ohne Stückzahl']);
+ if(sort!=='number')chips.push(['sort','A bis Z']);
+ root.innerHTML=`${page==='boxes'?`<div class="occupancy" role="group" aria-label="Kisten nach Inhalt">
+   ${kinds.map(([id,label,n])=>`<button data-action="occupancy" data-id="${id}" aria-pressed="${kind===id}">${label}<span>${n}</span></button>`).join('')}
+ </div>`:''}
+ ${chips.map(([key,label])=>`<button class="chip" data-action="remove-filter" data-id="${key}" aria-label="Filter ${E(label)} entfernen">${E(label)}${I('x',15)}</button>`).join('')}
+ <span role="status">${filtered?total+' Treffer':''}</span>
+ ${filtered||sort!=='number'?`<button class="link" data-action="clear">Zurücksetzen</button>`:''}`;
+}
 function results(){
  const el=$('#results');
  if(page==='categories'){el.innerHTML=categoryList();return}
  const match=createMatcher(term);
- let html='';
+ let html='',total=0;
  let list=db.boxes.filter(b=>!where||where===b.loc);
  if(sort==='name')list.sort((a,b)=>byName(title(a),title(b)));
  if(page==='boxes'){
-  const cards=[];
+  const cards=[],found=[];
   for(const b of list){
-   if(kind!=='all'&&(kind==='full')!==!!b.items.length)continue;
    const boxFields=[b.code,title(b),loc(b),b.stack||''];
    const hit=match(...boxFields);
    const matches=hit?[]:b.items.filter(a=>matchItem(match,a,...boxFields));
-   if(hit||matches.length)cards.push(card(b,matches));
+   if(!hit&&!matches.length)continue;
+   found.push(b);
+   if(kind==='all'||(kind==='full')===!!b.items.length)cards.push(card(b,matches));
   }
+  list=found;
+  total=cards.length;
   if(cards.length)html=`<div class="tiles ${mode}">${cards.join('')}</div>`;
  } else if(page==='items'){
   const items=list.flatMap(b=>b.items.filter(a=>
@@ -329,6 +356,7 @@ function results(){
     (kind==='all'||(kind==='counted')===(a.n!=null))&&
     (!cableFilter||matchesCable(a,cableFilter))&&matchItem(match,a,b.code,b.name,loc(b),b.stack||'')
   ).map(a=>[b,a]));
+  total=items.length;
   items.sort(([,a],[,b])=>byFavorite(a,b)||(sort==='name'?byName(a.name,b.name):0));
   if(items.length)html=`<div class="rows">${items.map(([b,a])=>row(b,a,true)).join('')}</div>`;
   else if(selectedCategory()&&!term.trim()&&!where&&kind==='all'&&!favoritesOnly&&!missingOnly&&!cableFilter)
@@ -337,29 +365,32 @@ function results(){
  } else if(page==='places'){
   html=`<div class="locations">${db.places.map(p=>{
     const bs=db.boxes.filter(b=>b.loc===p.id);
-    return `<section class="location"><div class="inline"><div class="lead">${I('warehouse',24)}<div><h2>${colorDot(p.color)}${E(p.name)}</h2><small>${p.prefix} · ${count(bs.length)} · ${howMany(bs.flatMap(b=>b.items).length)}</small></div></div><button class="icon" data-action="place" data-id="${p.id}" aria-label="Ort bearbeiten">${I('pencil',18)}</button></div>
-    <div class="tags">${bs.map(b=>`<button data-action="box" data-id="${b.id}" title="${E(title(b))}">${b.code}</button>`).join('')}</div>
-    ${bs.length?`<button class="outline" data-action="stacks" data-id="${p.id}">${I('layers',18)}Stapelansicht</button>`:''}
-    <button class="outline" data-action="byplace" data-id="${p.id}">Kisten anzeigen</button></section>`}).join('')}</div>`;
+    return `<section class="location tint-${E(p.color||'blue')}"><div class="inline">
+    <div class="lead"><span class="itemicon">${I('warehouse',24)}</span><div><h2>${E(p.name)}</h2><small>${p.prefix} · ${count(bs.length)} · ${howMany(bs.reduce((n,b)=>n+b.items.length,0))}</small></div></div><button class="icon" data-action="place" data-id="${p.id}" aria-label="Ort bearbeiten">${I('pencil',18)}</button></div>
+    <div class="tags">${bs.map(b=>`<button data-action="box" data-id="${b.id}" title="${E(title(b))}" aria-label="${b.code} ${E(title(b))} öffnen">${b.code}</button>`).join('')}</div>
+    <div class="place-actions">${bs.length?`<button class="outline" data-action="stacks" data-id="${p.id}">${I('layers',18)}Stapelansicht</button>
+    <button class="link" data-action="byplace" data-id="${p.id}">Kisten anzeigen ${I('chevron-right',16)}</button>`:
+    `<button class="link" data-action="first-box" data-id="${p.id}">${I('plus',18)}Erste Kiste anlegen</button>`}</div></section>`}).join('')}</div>`;
  } else {
   html=`<div class="labels">${db.boxes.map(b=>`<label class="sticker" for="select${b.id}"><input type="checkbox" data-label="${b.id}" id="select${b.id}" ${selection.has(b.id)?'checked':''}>${codeSvg(b)}<div><strong>${colorDot(placeOf(b)?.color)}${b.code}</strong>${b.name.trim()?`<small>${E(b.name)}</small>`:'<small class="write-line" aria-label="Zum Beschriften"></small>'}</div></label>`).join('')}</div>`
  }
  const filtersActive=term.trim()||where||kind!=='all'||favoritesOnly||missingOnly||categoryFilter||cableFilter;
- el.innerHTML=(where&&page!=='places'&&page!=='print'?`<button class="chip" data-action="clear">${I('map-pin',15)}${E(db.places.find(l=>l.id===where)?.name)}${I('x',15)}</button>`:'')+(html||`<div class="nothing">${I('package-search',40)}<h2>${filtersActive?'Keine Treffer':'Noch keine Einträge'}</h2><button class="link" data-action="${filtersActive?'clear':page==='items'?'newitem':'newbox'}">${filtersActive?'Suche und Filter zurücksetzen':page==='items'?'Gegenstand hinzufügen':'Kiste anlegen'}</button></div>`);
+ resultTools(list,total,filtersActive);
+ el.innerHTML=html||`<div class="nothing">${I('package-search',40)}<h2>${filtersActive?'Keine Treffer':'Noch keine Einträge'}</h2><button class="link" data-action="${filtersActive?'clear':page==='items'?'newitem':'newbox'}">${filtersActive?'Suche und Filter zurücksetzen':page==='items'?'Gegenstand hinzufügen':'Kiste anlegen'}</button></div>`;
 }
 function row(b,a,all=false){
- const extra=all?[b.code,b.name,loc(b),b.stack&&b.stack+' · Position '+b.position].filter(Boolean).join(' · '):'';
+ const extra=all?[b.name,loc(b),b.stack&&b.stack+' · Position '+b.position].filter(Boolean).join(' · '):'';
  const meta=all?[a.category,cableDescription(a)].filter(Boolean).join(' · '):a.category||cableDescription(a)||a.note;
  const favoriteLabel=a.favorite?'Aus Favoriten entfernen':'Zu Favoriten hinzufügen';
  const hasPhoto=typeof a.img==='string';
  const preview=hasPhoto?`<button type="button" class="thumbnail" data-action="preview" data-id="${b.id}" data-key="${a.id}" aria-label="Foto von ${E(a.name)} vergrößern"><img loading="lazy" decoding="async" src="${E(a.thumb)}" ${all?'':`srcset="${E(a.img)} 2x"`} alt=""></button>`:'';
- const fallback=hasPhoto?'':all?visual(b,'mini'):`<button class="no-photo" data-action="item" data-id="${b.id}" data-key="${a.id}" aria-label="Foto für ${E(a.name)} hinzufügen">${I('image-plus',36)}</button>`;
- return `<div class="row">
+ const fallback=hasPhoto?'':all?emblem(a.category||a.name,I,'package'):`<button class="no-photo" data-action="item" data-id="${b.id}" data-key="${a.id}" aria-label="Foto für ${E(a.name)} hinzufügen">${I('image-plus',36)}</button>`;
+ return `<div class="row${all?' record':''}">
  <button class="favorite" data-action="favorite" data-id="${b.id}" data-key="${a.id}" aria-pressed="${!!a.favorite}" title="${favoriteLabel}" aria-label="${E(a.name)} · ${favoriteLabel}">${star}</button>
- ${preview||(!all?fallback:'')}
+ ${preview||fallback}
  <button data-action="item" data-id="${b.id}" data-key="${a.id}" class="rowbody">
- ${all&&!hasPhoto?fallback:''}
- <div>${a.missing?'<span class="missing">Vermisst</span>':''}<b>${E(a.name)}</b>${meta?`<small class="item-meta">${E(meta)}</small>`:''}${extra?`<small>${E(extra)}</small>`:''}</div></button>
+ <div>${a.missing?'<span class="missing">Vermisst</span>':''}<b>${E(a.name)}</b>${meta?`<small class="item-meta">${E(meta)}</small>`:''}</div></button>
+ ${all?`<button class="find-box" data-action="box" data-id="${b.id}" title="${E(extra)}" aria-label="Kiste ${b.code} öffnen · ${E(extra)}">${colorDot(placeOf(b)?.color)}<strong>${b.code}</strong><span>${E(extra)}</span>${I('chevron-right',15)}</button>`:''}
  ${a.n==null?`<button class="uncounted" data-action="item" data-id="${b.id}" data-key="${a.id}" title="Menge optional">Ohne Menge</button>`:`<div class="step"><button aria-label="${E(a.name)} verringern" data-action="dec" data-id="${b.id}" data-key="${a.id}" ${a.n===0?'disabled':''}>${I('minus',16)}</button><button title="Menge eingeben" aria-label="${E(a.name)} ${a.n} Stück bearbeiten" data-action="item" data-id="${b.id}" data-key="${a.id}">${a.n}</button><button aria-label="${E(a.name)} erhöhen" data-action="inc" data-id="${b.id}" data-key="${a.id}" ${a.n>=99999?'disabled':''}>${I('plus',16)}</button></div>`}
  </div>`
 }
@@ -371,6 +402,8 @@ function codeSvg(b){
 function modal(title,inner,goBack=null,footer=''){
  trash.stop();
  if(stopCam)stopCam();
+ const switching=D.open&&D.getAttribute('aria-label')!==title;
+ if(D.querySelector('.inside'))insideScroll=D.querySelector('.sheetbody').scrollTop;
  back=goBack;
  D.innerHTML=`<div class="sheethead">
  ${back?`<button class="icon" aria-label="Zurück" data-action="back">${I('chevron-left',23)}</button>`:''}
@@ -379,6 +412,7 @@ function modal(title,inner,goBack=null,footer=''){
  <div class="sheetbody">${inner}<p id="error" role="alert"></p></div>${footer}`;
  D.setAttribute('aria-label',title);
  if(!D.open)D.showModal();document.body.classList.add('locked');D.scrollTop=0;
+ if(switching)reveal(D.querySelector('.sheetbody'));
  placeUndo();
 }
 function close(){
@@ -424,7 +458,9 @@ function offerUndo(label,trashId){
 function fail(m){if($('#error')?.textContent===m)return;if($('#error')){$('#error').textContent=m;$('#error').scrollIntoView({block:'nearest'})}else toast(m)}
 function detail(k,preserve=false){
  const b=box(k);if(!b)return;
- const scroll=preserve?D.querySelector('.sheetbody')?.scrollTop:0;
+ const keep=active===k;
+ if(!keep)insideQuery=null;
+ const cursor=preserve&&document.activeElement?.id==='inside-query'?document.activeElement.selectionStart:null;
  const addItem=`<div class="box-footer">
    <button type="button" data-action="newitem" data-id="${k}" aria-label="Gegenstand hinzufügen">
      <span>Gegenstand hinzufügen</span><span class="primary quick-add">${I('plus',25)}</span>
@@ -435,10 +471,52 @@ function detail(k,preserve=false){
  <div class="hero">${visual(b,'medium')}<div><h3>${E(title(b))}</h3><div class="sub">${colorDot(placeOf(b)?.color)||I('map-pin',16)}${E(loc(b))}</div>
  ${b.stack?`<button class="stack-link" data-action="stacks" data-id="${b.loc}">${I('layers',15)}${E(b.stack)} · Position ${b.position}</button>`:''}</div></div>
  <div class="pair box-options"><button data-action="editbox" data-id="${k}" class="outline">${I('pencil',17)}Bearbeiten</button><button data-action="qr" data-id="${k}" class="outline">${I('qr-code',18)}QR-Code</button><button data-action="overview" data-id="${k}" class="outline">${I('scan-search',18)}Draufsicht</button></div>
- <div class="sect inline"><h3>Inhalt <span>${b.items.length}</span></h3>
+ <div class="sect inline"><h3>Inhalt <span role="status">${b.items.length}</span></h3>
  ${b.items.length&&db.boxes.length>1?`<button class="link" data-action="move" data-id="${b.id}">${I('boxes',17)}Umpacken</button>`:''}</div>
- <div class="inside">${[...b.items].sort(byFavorite).map(a=>row(b,a)).join('')||'<p class="hint">In dieser Kiste ist noch nichts erfasst.</p>'}</div>`,null,addItem);
- if(scroll)D.querySelector('.sheetbody').scrollTop=scroll;
+ <div class="inside"></div>`,null,addItem);
+ const body=D.querySelector('.sheetbody');
+ const items=[...b.items].sort(byFavorite);
+ function showItems(){
+   const match=createMatcher(insideQuery||'');
+   const visible=insideQuery?items.filter(a=>matchItem(match,a)):items;
+   D.querySelector('.sect h3 span').textContent=insideQuery?visible.length+' / '+items.length:items.length;
+   D.querySelector('.inside').innerHTML=visible.map(a=>row(b,a)).join('')||
+     (items.length?'<p class="hint">Keine Treffer in dieser Kiste.</p>':'<p class="hint">In dieser Kiste ist noch nichts erfasst.</p>');
+ }
+ if(items.length||insideQuery!==null){
+   // A narrow match must not resize the sheet or move the search field.
+   body.classList.toggle('many-items',items.length>=3);
+   const head=D.querySelector('.sheethead');
+   head.querySelector('h2').insertAdjacentHTML('afterend',`
+     <label class="search inside-search"><input type="search" id="inside-query" autocomplete="off" placeholder="In ${b.code} suchen" aria-label="In dieser Kiste suchen" value="${E(insideQuery)}"></label>
+     <button type="button" class="icon" data-find aria-label="In dieser Kiste suchen" aria-controls="inside-query">${I('search')}</button>`);
+   const input=$('#inside-query'),button=head.querySelector('[data-find]');
+   function toggle(){
+     head.classList.toggle('finding',insideQuery!==null);
+     button.setAttribute('aria-expanded',String(insideQuery!==null));
+     button.innerHTML=I(insideQuery!==null?'arrow-left':'search');
+     button.setAttribute('aria-label',insideQuery!==null?'Suche beenden':'In dieser Kiste suchen');
+   }
+   toggle();
+   button.onclick=()=>{
+     insideQuery=insideQuery===null?'':null;
+     input.value='';
+     toggle();
+     if(insideQuery!==null)input.focus({preventScroll:true});
+     else showItems();
+   };
+   input.oninput=()=>{
+     insideQuery=input.value;
+     showItems();
+     body.scrollTop=insideQuery?D.querySelector('.sect').offsetTop-body.offsetTop:0;
+   };
+   if(cursor!==null){
+     input.focus({preventScroll:true});
+     input.setSelectionRange(cursor,cursor);
+   }
+ }
+ showItems();
+ body.scrollTop=keep?insideScroll:0;
 }
 function overview(k){
  const b=box(k);
@@ -796,9 +874,9 @@ function batchCreated(ids){
  $('#batch-print').onclick=()=>{selection=new Set(ids);toPage('print')};
 }
 
-function boxForm(k,editStack=false,returnTo=null){
- const orig=box(k),b=orig||{id:null,name:'',loc:where||db.places[0].id,img:-1};
- modal(orig?b.code+' bearbeiten':'Neue Kiste',`<form id="boxform">
+function boxForm(k,editStack=false,returnTo=null,place=where){
+ const orig=box(k),b=orig||{id:null,name:'',loc:place||db.places[0].id,img:-1};
+ modal(orig?b.code+' bearbeiten':'Neue Kiste',`<form id="boxform"><div class="entry-fields">
  ${orig?'':`<div class="box-mode" role="group" aria-label="Kisten anlegen">
   <button type="button" data-mode="single" aria-pressed="true">${I('package',18)}Einzeln</button>
   <button type="button" data-mode="batch" aria-pressed="false">${I('boxes',18)}Mehrere</button>
@@ -822,8 +900,8 @@ function boxForm(k,editStack=false,returnTo=null){
  </details>
  ${photoField()}
  ${typeof b.img==='string'?'<p class="pin-reset hint" hidden>Beim Speichern entfernst du auch die Markierungen auf dem bisherigen Kistenfoto.</p>':''}
- ${submit(orig?'Speichern':'Kiste anlegen')}
  ${orig&&!b.items.length?`<button type="button" class="link danger" data-action="delbox" data-id="${k}">Leere Kiste löschen</button>`:''}
+ </div>${submit(orig?'Speichern':'Kiste anlegen')}
  </form>`,returnTo||(editStack?()=>organization.stacks(placeOf(b)):orig?()=>detail(k):null));
  const form=$('#boxform');
  setupStack(form,db.boxes);
@@ -941,11 +1019,12 @@ function duplicateHints(form,photo,series,afterSave){
 }
 function dictate(form){
  // Temporarily detach the form so cancel also keeps unsaved photos and notes.
- const previousBack=back,heading=D.getAttribute('aria-label'),scroll=D.scrollTop;
+ const fields=form.querySelector('.entry-fields');
+ const previousBack=back,heading=D.getAttribute('aria-label'),scroll=fields.scrollTop;
  function restore(){
    modal(heading,'<div id="draft"></div>',previousBack);
    $('#draft').replaceWith(form);
-   D.scrollTop=scroll;
+   fields.scrollTop=scroll;
  }
  openSpeech({boxes:db.boxes,box:box(form.elements.target.value),icon:I,escape:E,modal,
    back:restore,apply:draft=>{
@@ -961,7 +1040,7 @@ function dictate(form){
 function itemForm(k,itemId,{returnTo=null,series=false,count=0}={}){
  const b=box(k)||db.boxes.find(v=>!where||where===v.loc)||db.boxes[0];if(!b)return boxForm();
  const a=b.items.find(v=>v.id===itemId);
- modal(a?'Gegenstand bearbeiten':'Neuer Gegenstand',`<form id="itemform">
+ modal(a?'Gegenstand bearbeiten':'Neuer Gegenstand',`<form id="itemform"><div class="entry-fields">
  ${a?'':`<div class="entry-tools">
    <button type="button" class="outline" data-action="speech">${microphoneIcon}Spracheingabe</button>
    <button type="button" class="outline" id="series" aria-pressed="${series}">${I('layers',17)}Serie</button>
@@ -971,12 +1050,13 @@ function itemForm(k,itemId,{returnTo=null,series=false,count=0}={}){
  ${field('name','Bezeichnung',a?.name,'z. B. HDMI-Kabel','required maxlength="100"')}
  ${a?'':'<section class="duplicates" aria-live="polite" hidden></section>'}
  ${photoField(true)}
- <label>Kiste${select('target',db.boxes.map(v=>[v.id,v.code+' · '+title(v)]),b.id)}</label>
- ${field('qty','Stückzahl (optional)',a?(a.n??''):1,'Ohne Menge','type="number" inputmode="numeric" min="0" max="99999" step="1"')}
+ <div class="entry-target"><label>Kiste${select('target',db.boxes.map(v=>[v.id,v.code+' · '+title(v)]),b.id)}</label>
+ ${field('qty','Stückzahl',a?(a.n??''):1,'Optional','type="number" inputmode="numeric" min="0" max="99999" step="1"')}</div>
  ${itemFields(a,!k?selectedCategory():'')}
  ${field('note','Details und Suchbegriffe',a?.note,'z. B. 2 m, 4K, Fernseher','maxlength="200"')}
  <label class="check-line"><input type="checkbox" name="missing" ${a?.missing?'checked':''}>Als vermisst markieren</label>
- ${submit(a?'Speichern':'Hinzufügen')}${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
+ ${a?`<button type="button" class="link danger" data-action="delitem" data-id="${b.id}" data-key="${a.id}">Gegenstand löschen</button>`:''}
+ </div>${submit(a?'Speichern':'Hinzufügen')}
  </form>`,returnTo||(active||count?()=>detail(b.id):null));
  const form=$('#itemform');
  const photo=photoEditor(form,a?.img);
@@ -1036,6 +1116,7 @@ function itemForm(k,itemId,{returnTo=null,series=false,count=0}={}){
    if(f.has('new_category')&&!category)return fail('Bitte gib eine Bezeichnung für die Kategorie ein.');
    const data={...fields,box:target.id,missing:f.has('missing'),category,connector_a,connector_b,length_cm,...photo()};
    write(a?'PUT':'POST',a?'items/'+a.id:'items',data,a,()=>{
+     if(!a)insideQuery=null;
      if(!a&&series)nextEntry(target);
      else if(returnTo&&target===b)returnTo();
      else if(active||!a||target!==b)detail(target.id);
@@ -1070,14 +1151,17 @@ async function whileBusy(task,...args){
 }
 function about(){
  modal('Über Sortlist',`<div class="about">
- <img src="./assets/mark.svg" width="50" height="51" alt="">
+ <div class="inventory-summary"><img src="./assets/mark.svg" width="38" height="40" alt=""><div>
  ${mirrored?`<h3>Hauptbestand im Test</h3>
  <p>Neue Einträge aus Sortlist erscheinen automatisch. Deine Änderungen bleiben in Sortlist Test.</p>`:
  `<h3>${panel?'Eigener Testbestand':'Gemeinsames Inventar'}</h3>
  <p>${panel?'Dieser Bestand bleibt vom Hauptbestand getrennt.':'Kisten, Fotos und Stückzahlen werden zentral in Sortlist gespeichert. Andere Geräte übernehmen Änderungen nach wenigen Sekunden.'}</p>`}
- <button class="outline wide" data-action="statistics">${I('file-text',18)}Statistik &amp; Export</button>
- <button class="outline wide" data-action="backups">${I('archive',18)}Datensicherungen</button>
- <button class="outline wide" data-action="csv">${I('file-down',18)}CSV-Sicherung</button>
+ </div></div>
+ <div class="preferences">
+ <button data-action="statistics">${I('file-text',20)}Statistik &amp; Export ${I('chevron-right',18)}</button>
+ <button data-action="backups">${I('archive',20)}Datensicherungen ${I('chevron-right',18)}</button>
+ <button data-action="csv">${I('file-down',20)}CSV-Sicherung ${I('chevron-right',18)}</button>
+ </div>
  ${panel?`<button class="outline wide" data-action="switch-inventory">${mirrored?'Eigenen Testbestand öffnen':'Hauptbestand im Test öffnen'}</button>`:''}
  ${mirrored?'<button class="outline wide danger" data-action="reset-mirror">Teständerungen zurücksetzen</button>':''}
  <p>Scanne einen Sortlist-Code oder gib die Kistennummer ein. Die Etiketten enthalten keine Inventardaten.</p>
@@ -1103,7 +1187,7 @@ function scan(){
  modal('Kiste scannen',`<div class="camera"><video playsinline muted></video><div id="cammsg">${I('scan-qr-code',59)}<button class="primary" data-action="startcam">${I('camera',19)}Kamera starten</button></div></div>
  <label class="outline wide upload">${I('image',19)}QR-Code aus Foto lesen<input type="file" accept="image/*" class="hide" id="loadqr"></label>
  <div class="separator">oder</div>
- <form id="manual"><label>Kistennummer</label><div class="inline"><input name="number" aria-label="Kistennummer" placeholder="z. B. DK01" maxlength="100" autocapitalize="characters" required><button class="primary" type="submit">Öffnen</button></div></form>`);
+ <form id="manual"><label for="scan-number">Kistennummer</label><div class="inline"><input id="scan-number" name="number" aria-label="Kistennummer" placeholder="z. B. DK01" maxlength="100" autocapitalize="characters" required><button class="primary" type="submit">Öffnen</button></div></form>`);
  const video=D.querySelector('video');
  let stream,timeout,cancelled=false;
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -1155,7 +1239,11 @@ function scan(){
   }catch{stop();if(!cancelled){msg.classList.remove('running');msg.innerHTML='Kamera nicht verfügbar. Öffne ein Foto oder gib die Kistennummer ein.'}}
  };
 }
-function toPage(k,category=''){close();resetFilter();categoryFilter=category;page=k;render();window.scrollTo(0,0)}
+function toPage(k,category='',place=0){
+ close();resetFilter();categoryFilter=category;where=place;page=k;render();window.scrollTo(0,0);
+ reveal($('#results'));
+ document.querySelectorAll('nav [aria-current] svg').forEach(el=>reveal(el,-4));
+}
 document.addEventListener('click',async e=>{
  const btn=e.target.closest('[data-action]');if(!btn)return;
  const {action,id:k,key:ix}=btn.dataset;
@@ -1176,10 +1264,27 @@ document.addEventListener('click',async e=>{
  if(!db||(pending&&action!=='inc'&&action!=='dec'))return;
  const b=box(k),a=b?.items.find(i=>i.id===Number(ix));
  switch(action){
-  case 'page':toPage(k);break;
+  case 'page':
+   if(btn.closest('.item-tabs'))changeTab('.item-tabs',()=>toPage(k));
+   else toPage(k);
+   break;
   case 'newcategory':categoryForm();break;
   case 'bycategory':toPage('items',itemCategory(k));break;
-  case 'mode':mode=k;render();break;
+  case 'mode':
+   mode=k;
+   try{localStorage.setItem(viewKey,k)}catch{ /* Keep the view for this session. */ }
+   render();reveal($('#results'));
+   $('.switch [aria-pressed=true]').focus({preventScroll:true});
+   break;
+  case 'occupancy':
+   kind=k;changeTab('.occupancy',render);reveal($('#results'));
+   $(`.occupancy [data-id="${k}"]`)?.focus({preventScroll:true});
+   break;
+  case 'remove-filter':
+   if(k==='place')where=0;
+   if(k==='sort')sort='number';
+   if(k==='kind')kind='all';
+   render();break;
   case 'box':detail(k);break;
   case 'qr':showCode(k);break;
   case 'overview':overview(k);break;
@@ -1191,7 +1296,7 @@ document.addEventListener('click',async e=>{
   case 'favorites':
    favoritesOnly=!favoritesOnly;
    btn.setAttribute('aria-pressed',favoritesOnly);
-   results();
+   results();reveal($('#results'));
    break;
   case 'cablefilter':findCable();break;
   case 'clearcable':cableFilter=null;close();render();break;
@@ -1200,15 +1305,16 @@ document.addEventListener('click',async e=>{
    write('PUT','items/'+a.id+'/favorite',{favorite:!a.favorite},a,()=>{
      if(active&&box(active))detail(active,true);
      const root=active?D:$('#results');
-     root.querySelector(`[data-action="favorite"][data-key="${a.id}"]`)?.focus({preventScroll:true});
+     feedback(root,a.id,'favorite');
      toast(a.favorite?'Aus Favoriten entfernt':'Zu Favoriten hinzugefügt');
    });
    break;
   case 'clear':resetFilter();close();render();break;
-  case 'byplace':toPage('boxes');where=Number(k);render();break;
+  case 'byplace':toPage('boxes','',Number(k));break;
+  case 'first-box':boxForm(null,false,null,Number(k));break;
   case 'about':about();break;
-  case 'statistics':
-   openStatistics({inventory:db,mirrored,icon:I,escape:E,modal,back:about,handleDenial,download:downloadReport});break;
+  case 'quick-stats':case 'statistics':
+   openStatistics({inventory:db,mirrored,icon:I,escape:E,modal,back:action==='statistics'?about:null,handleDenial,download:downloadReport});break;
   case 'backups':
    openBackups({icon:I,escape:E,modal,back:about,close,toast,handleDenial,mirrored,version:db.version,
      list:listBackups,create:()=>whileBusy(createBackup),link:backupLink,
@@ -1238,6 +1344,7 @@ document.addEventListener('click',async e=>{
    if(!a)return;
    write('POST','items/'+a.id+'/adjust',{delta:action==='inc'?1:-1},null,()=>{
      if(active&&box(active))detail(active,true);
+     feedback(active?D:$('#results'),a.id,action);
    });
    break;
   case 'delitem':
@@ -1279,6 +1386,7 @@ document.addEventListener('change',e=>{
 });
 function updateLabelSelection(){
  $('#num').textContent=selection.size+' ausgewählt';
+ $('.heading h1 span').textContent=selection.size;
  $('[data-action=selectall]').textContent=selection.size===db.boxes.length?'Auswahl aufheben':'Alle auswählen';
  printOptions.update(selectedBoxes());
 }
