@@ -8,6 +8,10 @@ Sortlist schlägt die kleinste freie Kistennummer am Lagerort vor. Du kannst die
 
 In der geöffneten Kiste passen sich die Bildreihen automatisch an die Fensterbreite an. Tippe auf das Foto zum Vergrößern oder auf den Namen zum Bearbeiten. Die Mengenregler sitzen unter jedem Bild. Das blaue **+** unten rechts bleibt beim Scrollen frei.
 
+Über **+ → Serie** erfasst du mehrere Gegenstände nacheinander. Mit **Spracheingabe** kannst du zum Beispiel „Füge drei HDMI-Kabel zu DK01 hinzu“ diktieren. Prüfe den Vorschlag vor dem Speichern.
+
+Über **Draufsicht** markierst du von Hand, wo die Gegenstände auf dem Kistenfoto liegen. Tippe auf eine gespeicherte Nummer, um den Gegenstand zu öffnen.
+
 Mit **Umpacken** verschiebst du mehrere Einträge gemeinsam. Du kannst Gegenstände als vermisst markieren und [Kisten nach Stapel und Position sortieren](sortlist/DOCS.md#stapel-und-farben). Jeder Lagerort kann eine eigene Farbe für die Kistennummern und Etiketten bekommen.
 
 Scanne [neue QR-Etiketten](sortlist/DOCS.md#kiste-mit-dem-handy-öffnen) mit der Handykamera und tippe auf den App-Link. Die Home-Assistant-App öffnet die Kiste. Ältere Etiketten funktionieren weiterhin mit **Scannen** in Sortlist.
@@ -74,6 +78,9 @@ python -m pip install playwright
 python -m playwright install chromium
 python -m unittest discover -s tests -p statistics_ui.py -v
 python -m unittest discover -s tests -p backup_ui.py -v
+python -m unittest discover -s tests -p series_ui.py -v
+python -m unittest discover -s tests -p speech_ui.py -v
+python -m unittest discover -s tests -p overview_ui.py -v
 python -m unittest discover -s tests -p item_photos.py -v
 python -m unittest discover -s tests -p item_search.py -v
 python -m unittest discover -s tests -p duplicates.py -v

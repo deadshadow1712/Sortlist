@@ -8,7 +8,7 @@ from itertools import count, product
 from pathlib import Path
 from string import ascii_uppercase
 
-from . import categories
+from . import categories, markers
 
 NO_STACK = ("", "", None)  # stack, normalized key, position
 
@@ -35,6 +35,7 @@ def initialize(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with transaction(path, write=True) as conn:
         initialize_schema(conn)
+        markers.initialize(conn)
 
 
 def initialize_schema(conn):

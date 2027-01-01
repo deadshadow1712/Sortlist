@@ -81,6 +81,14 @@ Jede Kiste und jeder Gegenstand kann ein Foto haben. `img` enthält den relative
 
 Beim Anlegen und Bearbeiten kannst du unter `img` eine JPEG-Daten-URL (`data:image/jpeg;base64,…`) mit höchstens 1024 Pixeln je Seite senden. Das Limit von 1 MiB gilt für die gesamte JSON-Anfrage. Der Server berücksichtigt die Bildausrichtung, entfernt Metadaten und erzeugt die Vorschau. Sende `thumb` nie mit. Lass `img` beim Bearbeiten weg, um das Foto beizubehalten. Mit `"img": -1` entfernst du es. Beim Löschen eines Gegenstands wandern Foto und Vorschau mit in den Papierkorb. Die bisherigen Foto-URLs liefern währenddessen HTTP 404.
 
+## Markierungen auf dem Kistenfoto
+
+`GET ./api/boxes/K02/markers` liefert die aktuelle Bestandsversion und alle Positionen, etwa `{"version":12,"markers":[{"item":1,"x":0.25,"y":0.8}]}`. Der Pfad verwendet die feste Kistenkennung. Die Koordinaten liegen zwischen 0 und 1 und zählen von links nach rechts und von oben nach unten.
+
+`PUT ./api/boxes/K02/markers` ersetzt alle Positionen in einer Transaktion. Sende beispielsweise `{"markers":[{"item":1,"x":0.25,"y":0.8}]}` mit `If-Match: "12"` für die gelesene **Bestandsversion**. Die Antwort enthält `id` und `inventory`. Mit `{"markers":[]}` entfernst du alle Positionen.
+
+Pro Gegenstand ist eine Position erlaubt. Ungültige Koordinaten und doppelte Einträge liefern HTTP 422. Fehlt das Kistenfoto oder gehört der Gegenstand zu einer anderen Kiste, antwortet der Server mit HTTP 409. Fehlt die Version, gilt HTTP 428. Bei HTTP 412 lade die Draufsicht erneut. Markierungen gehören zur Datensicherung und sind kein Bestandteil von Sortlist CSV v1.
+
 ## Papierkorb
 
 Ein erfolgreiches `DELETE` für einen Gegenstand, eine leere Kiste oder einen leeren Lagerort liefert zusätzlich zu `id` und `inventory` die eindeutige `trash_id` für genau diesen Löschvorgang. Die Versionsprüfung über `If-Match` bleibt bestehen. Der Papierkorb gehört zum gemeinsamen Inventar. Die App holt seinen Inhalt separat ab.
